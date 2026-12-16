@@ -11,6 +11,7 @@ import {
   playUnoCard,
   drawUnoCard,
   passUnoTurn,
+  callUno,
   cardPoints,
   unoViewForPlayer,
   topCard,
@@ -42,6 +43,8 @@ function makeState(overrides = {}) {
     drawnCard: null,
     log: [],
     lastRound: null,
+    unoCalled: { ...(overrides.unoCalled || {}) },
+    unoPending: (overrides.unoPending || []).slice(),
   };
 }
 
@@ -227,6 +230,97 @@ test('deck habis: kartu buangan diacak ulang jadi deck', () => {
   assert.equal(state.deck.length + state.discard.length + state.hands.p1.length + state.hands.p2.length, 5);
 });
 
+test('deck tetap jalan saat buangan hanya kartu atas: fallback dek baru', () => {
+  const state = makeState({
+    hands: { p1: ['G7'], p2: ['Y1'] },
+    deck: [],
+    discard: ['R5'],
+    color: 'R',
+    turn: 'p1',
+  });
+  const r = drawUnoCard(state, 'p1');
+  assert.equal(r.ok, true);
+  assert.equal(state.hands.p1.length, 2);
+  assert.deepEqual(state.discard, ['R5']);
+  assert.equal(state.deck.length, 107);
+});
+
+test('UNO: sisa 1 kartu masuk daftar pending, panggil sendiri aman', () => {
+  const state = makeState({
+    hands: { p1: ['R8', 'G2'], p2: ['G3', 'G4'] },
+    discard: ['R5'],
+    color: 'R',
+    turn: 'p1',
+  });
+  assert.equal(playUnoCard(state, 'p1', 'R8').ok, true);
+  assert.equal(state.hands.p1.length, 1);
+  assert.deepEqual(state.unoPending, ['p1']);
+  const res = callUno(state, 'p1');
+  assert.equal(res.ok, true);
+  assert.equal(res.self, true);
+  assert.deepEqual(state.unoPending, []);
+  assert.equal(state.unoCalled.p1, true);
+  assert.equal(callUno(state, 'p2').ok, false);
+  assert.equal(state.hands.p1.length, 1);
+});
+
+test('UNO: deklarasi saat main kartu (declareUno) mencegah penalti', () => {
+  const state = makeState({
+    hands: { p1: ['R8', 'G2'], p2: ['G3', 'G4'] },
+    discard: ['R5'],
+    color: 'R',
+    turn: 'p1',
+  });
+  assert.equal(playUnoCard(state, 'p1', 'R8', null, Math.random, true).ok, true);
+  assert.equal(state.hands.p1.length, 1);
+  assert.deepEqual(state.unoPending, []);
+  assert.equal(state.unoCalled.p1, true);
+  assert.equal(callUno(state, 'p2').ok, false);
+  assert.equal(state.hands.p1.length, 1);
+  assert.equal(playUnoCard(state, 'p1', 'R8', null, Math.random, true).ok, false);
+});
+
+test('UNO: lawan menangkap pemain lupa UNO → penalti tarik 3 kartu', () => {
+  const state = makeState({
+    hands: { p1: ['R8', 'G2'], p2: ['G3', 'G4'] },
+    deck: ['B9', 'B8', 'B7', 'B6'],
+    discard: ['R5'],
+    color: 'R',
+    turn: 'p1',
+  });
+  assert.equal(playUnoCard(state, 'p1', 'R8').ok, true);
+  assert.deepEqual(state.unoPending, ['p1']);
+  const res = callUno(state, 'p2');
+  assert.equal(res.ok, true);
+  assert.equal(res.caught, true);
+  assert.equal(res.targetId, 'p1');
+  assert.equal(state.hands.p1.length, 4);
+  assert.deepEqual(state.unoPending, []);
+  assert.equal(state.unoCalled.p1, false);
+  assert.equal(state.log.some((e) => e.type === 'unoPenalty' && e.targetId === 'p1'), true);
+  assert.equal(callUno(state, 'p2').ok, false);
+  assert.equal(state.hands.p1.length, 4);
+});
+
+test('UNO: status pending hilang saat kartu bertambah, muncul lagi bila kembali 1', () => {
+  const state = makeState({
+    hands: { p1: ['R8', 'G2'], p2: ['G3', 'G4'] },
+    deck: ['G6', 'R7'],
+    discard: ['R5'],
+    color: 'R',
+    turn: 'p1',
+  });
+  assert.equal(playUnoCard(state, 'p1', 'R8').ok, true);
+  assert.deepEqual(state.unoPending, ['p1']);
+  state.turn = 'p1';
+  assert.equal(drawUnoCard(state, 'p1').ok, true);
+  assert.deepEqual(state.hands.p1, ['G2', 'R7']);
+  assert.deepEqual(state.unoPending, []);
+  assert.equal(playUnoCard(state, 'p1', 'R7').ok, true);
+  assert.deepEqual(state.hands.p1, ['G2']);
+  assert.deepEqual(state.unoPending, ['p1']);
+});
+
 test('hitung poin kartu sisa', () => {
   assert.equal(cardPoints('R7'), 7);
   assert.equal(cardPoints('GX'), 20);
@@ -298,6 +392,9 @@ test('view pemain menyembunyikan tangan lawan', () => {
   assert.equal(view.players.find((p) => p.id === 'p2').cardCount, state.hands.p2.length);
   assert.equal(view.players.find((p) => p.id === 'p2').connected, false);
   assert.equal(view.code, 'ABCD');
+  assert.deepEqual(view.unoPending, []);
+  assert.equal(view.unoCalled, false);
+  assert.equal(view.drawCount, state.deck.length + Math.max(0, state.discard.length - 1));
   assert.equal('hands' in view, false);
   assert.equal(JSON.stringify(view).includes('"hands"'), false);
 });
@@ -328,7 +425,7 @@ test('bot memilih kartu non-wild lebih dulu dan warna terbanyak untuk wild', () 
 
 test('bot hanya menarik jika tidak ada kartu cocok dan memainkan kartu tarikan', () => {
   const state = makeState({
-    hands: { p1: ['G7'], p2: ['Y1'] },
+    hands: { p1: ['G7', 'G3'], p2: ['Y1'] },
     deck: ['R2', 'B9'],
     discard: ['R5'],
     color: 'R',
@@ -339,7 +436,7 @@ test('bot hanya menarik jika tidak ada kartu cocok dan memainkan kartu tarikan',
   assert.equal(r.drawnPlayable, false);
   assert.equal(state.turn, 'p2');
   const s2 = makeState({
-    hands: { p1: ['G7'], p2: ['Y1'] },
+    hands: { p1: ['G7', 'G3'], p2: ['Y1'] },
     deck: ['B9', 'B5'],
     discard: ['R5'],
     color: 'R',
@@ -351,6 +448,31 @@ test('bot hanya menarik jika tidak ada kartu cocok dan memainkan kartu tarikan',
   const next = chooseUnoBotAction(s2, 'p1');
   assert.equal(next.type, 'play');
   assert.equal(next.card, 'B5');
+});
+
+test('bot memanggil UNO sendiri dan menangkap lawan yang lupa', () => {
+  const s = makeState({
+    hands: { p1: ['R8', 'G2'], p2: ['G3'] },
+    discard: ['R5'],
+    color: 'R',
+    turn: 'p1',
+  });
+  assert.equal(playUnoCard(s, 'p1', 'R8').ok, true);
+  assert.deepEqual(chooseUnoBotAction(s, 'p1'), { type: 'callUno' });
+  assert.equal(callUno(s, 'p1').ok, true);
+
+  const s2 = makeState({
+    hands: { p1: ['R8', 'G2'], p2: ['G3', 'G4'] },
+    discard: ['R5'],
+    color: 'R',
+    turn: 'p1',
+  });
+  assert.equal(playUnoCard(s2, 'p1', 'R8').ok, true);
+  assert.equal(s2.turn, 'p2');
+  assert.deepEqual(chooseUnoBotAction(s2, 'p2'), { type: 'callUno' });
+  const caught = callUno(s2, 'p2');
+  assert.equal(caught.caught, true);
+  assert.equal(s2.hands.p1.length, 4);
 });
 
 function mulberry32(seed) {
@@ -383,8 +505,9 @@ test('simulasi bot penuh 2–6 pemain sampai game selesai tanpa aksi ilegal', ()
         const action = chooseUnoBotAction(state, state.turn, rng);
         assert.ok(action, `n=${n} seed=${seed}: bot tidak punya aksi`);
         let res;
-        if (action.type === 'play') res = playUnoCard(state, state.turn, action.card, action.color, rng);
+        if (action.type === 'play') res = playUnoCard(state, state.turn, action.card, action.color, rng, !!action.uno);
         else if (action.type === 'draw') res = drawUnoCard(state, state.turn, rng);
+        else if (action.type === 'callUno') res = callUno(state, state.turn, rng);
         else res = passUnoTurn(state, state.turn);
         assert.equal(res.ok, true, `n=${n} seed=${seed}: ${JSON.stringify(action)} -> ${res.error}`);
       }
