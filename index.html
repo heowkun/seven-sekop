@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#07130f">
+  <title>Seven Sekop — Main Kartu Online Bareng Teman</title>
+  <meta name="description" content="Seven Sekop online: permainan kartu klasik Indonesia untuk 2–4 pemain. Buat kamar, bagikan link, dan main bareng teman langsung dari browser.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1f18'/%3E%3Ctext x='32' y='46' font-size='40' text-anchor='middle' fill='%23e8c574'%3E%E2%99%A0%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="app">
+    <section id="screen-home" class="screen active">
+      <div class="home-wrap">
+        <div class="brand-big">
+          <div class="brand-emblem" aria-hidden="true">♠</div>
+          <h1 class="brand-title">Seven Sekop</h1>
+          <p class="brand-sub">Permainan kartu klasik Indonesia. Kumpulkan teman, bagikan satu link, lalu hindari kartu mati.</p>
+        </div>
+
+        <div class="deco-fan" aria-hidden="true">
+          <div class="deco-card red"><span class="dc-rank">A</span><span class="dc-suit">♥</span></div>
+          <div class="deco-card"><span class="dc-rank">7</span><span class="dc-suit">♠</span></div>
+          <div class="deco-card red"><span class="dc-rank">K</span><span class="dc-suit">♦</span></div>
+        </div>
+
+        <div class="panel home-panel">
+          <label class="field-label" for="home-name">Nama kamu</label>
+          <input id="home-name" class="input input-lg" maxlength="16" placeholder="Masukkan nama..." autocomplete="off" spellcheck="false">
+          <button id="btn-create" class="btn btn-primary btn-lg btn-block">Buat Kamar Baru</button>
+          <button id="btn-show-join" class="btn btn-ghost btn-lg btn-block">Gabung dengan Kode / Link</button>
+          <p class="hint">2–4 pemain · Tanpa daftar akun · Kamar di-host dari browser kamu</p>
+        </div>
+
+        <details class="rules-details panel">
+          <summary>Cara bermain singkat</summary>
+          <div class="rules-content">
+            <p><strong>Tujuan:</strong> buang semua kartu, tapi jangan sampai kartu matimu paling banyak. Pemain dengan total skor terbakar terbanyak jadi <em>kalah</em>.</p>
+            <ul>
+              <li>52 kartu dibagi rata ke semua pemain (2–4 orang). Pemegang <strong>7♠</strong> otomatis membuka meja.</li>
+              <li>Di giliranmu, sambungkan kartu ke deret meja: <strong>6→5→4→3→2</strong> atau <strong>8→9→10→J→Q→K→A</strong>, atau buka suit baru dengan kartu <strong>7</strong>.</li>
+              <li><strong>Wajib main kalau bisa</strong>, dan kartu 7 harus dikeluarkan dulu sebelum kamu boleh membuang kartu mati.</li>
+              <li>Kalau tidak punya kartu yang bisa dimainkan, buang 1 kartu tertutup sebagai <strong>kartu mati</strong>. Kartu <strong>6 dan 8 tidak boleh</strong> dibuang mati.</li>
+              <li>Kartu mati tertutup untuk semua orang (termasuk pemiliknya) dan baru dibuka di akhir putaran.</li>
+              <li>Nilai mati: 2–10 = angka, J = 11, Q = 12, K = 13. <strong>As</strong> bisa diletakkan setelah K (nilai 15) atau setelah 2 (nilai 1); setelah As pertama dipilih, semua As mengikuti sisi itu dan deret di sisi tersebut tertutup.</li>
+              <li>Skor tiap putaran diakumulasi. Pemain pertama yang totalnya mencapai <strong>target skor</strong> dinyatakan <strong>terbakar</strong> dan kalah; pemain dengan total terendah menang.</li>
+            </ul>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section id="screen-join" class="screen">
+      <div class="center-wrap">
+        <button id="btn-join-back" class="btn btn-link">← Kembali ke beranda</button>
+        <div class="panel join-panel">
+          <div class="brand-small"><span class="spade">♠</span> SEVEN SEKOP</div>
+          <h2 class="panel-title">Gabung Kamar</h2>
+          <p id="join-invite-text" class="muted">Masukkan kode kamar dari temanmu.</p>
+          <label class="field-label" for="join-name">Nama kamu</label>
+          <input id="join-name" class="input input-lg" maxlength="16" placeholder="Masukkan nama..." autocomplete="off" spellcheck="false">
+          <label class="field-label" for="join-code">Kode kamar</label>
+          <input id="join-code" class="input input-lg code-input" maxlength="4" placeholder="ABCD" autocapitalize="characters" autocomplete="off" spellcheck="false">
+          <button id="btn-join-submit" class="btn btn-primary btn-lg btn-block">Gabung</button>
+          <div id="join-error" class="error-text hidden"></div>
+          <div id="join-loading" class="join-loading hidden"><span class="spinner"></span> Menghubungkan ke kamar...</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="screen-lobby" class="screen">
+      <div class="lobby-wrap">
+        <header class="topbar lobby-top">
+          <div class="brand-mini"><span class="spade">♠</span> SEVEN SEKOP</div>
+          <button id="btn-lobby-leave" class="btn btn-ghost btn-sm">Keluar</button>
+        </header>
+        <div class="panel lobby-panel">
+          <div class="lobby-head">
+            <div>
+              <div class="eyebrow">Kode Kamar</div>
+              <div class="room-code" id="lobby-code">ABCD</div>
+            </div>
+            <div class="lobby-actions">
+              <button id="btn-copy-link" class="btn btn-primary">Salin Link Undangan</button>
+              <a id="btn-share-wa" class="btn btn-ghost" target="_blank" rel="noopener">Bagikan via WhatsApp</a>
+            </div>
+          </div>
+          <div class="lobby-link-preview" id="lobby-link-text"></div>
+
+          <h3 class="section-title">Pemain <span id="lobby-count" class="count-pill">1/4</span></h3>
+          <div id="lobby-players" class="lobby-players"></div>
+
+          <div class="lobby-settings">
+            <h3 class="section-title">Target Skor Terbakar</h3>
+            <div class="target-row">
+              <input id="lobby-target" type="number" min="50" max="1000" step="10" value="100" class="input target-input">
+              <div class="preset-row" id="lobby-presets">
+                <button type="button" data-target="50">50</button>
+                <button type="button" data-target="100">100</button>
+                <button type="button" data-target="200">200</button>
+                <button type="button" data-target="300">300</button>
+                <button type="button" data-target="500">500</button>
+                <button type="button" data-target="1000">1000</button>
+              </div>
+            </div>
+            <p class="hint">Total skor mati diakumulasi tiap putaran. Begitu ada pemain mencapai target, dia <strong>terbakar</strong> dan kalah; pemain dengan total terendah menang.</p>
+          </div>
+
+          <div class="lobby-footer">
+            <p id="lobby-status" class="muted">Menunggu pemain lain bergabung...</p>
+            <button id="btn-start" class="btn btn-primary btn-lg">Mulai Permainan</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="screen-game" class="screen">
+      <div class="game-shell">
+        <header class="topbar game-top">
+          <div class="brand-mini"><span class="spade">♠</span> SEVEN SEKOP</div>
+          <div class="game-chips">
+            <span class="chip" id="chip-room"></span>
+            <span class="chip" id="chip-round"></span>
+            <span class="chip" id="chip-target"></span>
+            <span class="chip" id="chip-ace"></span>
+          </div>
+          <div class="top-actions">
+            <button id="btn-results" class="icon-btn hidden">Hasil</button>
+            <button id="btn-history" class="icon-btn">Riwayat</button>
+            <button id="btn-rules" class="icon-btn">Aturan</button>
+            <button id="btn-leave" class="icon-btn danger">Keluar</button>
+          </div>
+        </header>
+
+        <div id="opponents" class="opponents"></div>
+
+        <main class="table-zone">
+          <div id="table-rows" class="table-rows"></div>
+        </main>
+
+        <section class="me-zone" id="me-zone">
+          <div class="me-head">
+            <div class="me-identity">
+              <span class="avatar" id="me-avatar">?</span>
+              <div class="me-text">
+                <strong id="me-name">Kamu</strong>
+                <span class="me-sub" id="me-sub"></span>
+              </div>
+            </div>
+            <div id="action-hint" class="action-hint"></div>
+            <button id="btn-pass" class="btn btn-danger hidden">Lewati Giliran</button>
+          </div>
+          <div id="hand" class="hand"></div>
+        </section>
+      </div>
+    </section>
+  </div>
+
+  <div id="toast-root" class="toast-root"></div>
+  <div id="modal-root" class="modal-root hidden"></div>
+  <div id="net-overlay" class="net-overlay hidden"></div>
+
+  <script src="vendor/peerjs.min.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
