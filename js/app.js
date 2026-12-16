@@ -43,6 +43,9 @@ const app = {
   guestConn: null,
   guestAttempt: null,
   botTimer: null,
+  lastPlayKey: null,
+  handRound: null,
+  actionPending: false,
   resultsShownKey: null,
   modalDismissible: true,
   modalKind: null,
@@ -238,6 +241,9 @@ function resetRoomState() {
   app.hostTokens = new Map();
   app.hostConns = new Map();
   app.hostConnected = new Map();
+  app.lastPlayKey = null;
+  app.handRound = null;
+  app.actionPending = false;
   app.resultsShownKey = null;
 }
 
@@ -926,12 +932,13 @@ function nextHighRank(row, aceMode) {
   return null;
 }
 
-function renderTable(view) {
+function renderTable(view, justPlayedCard = null) {
   const container = $('table-rows');
   container.innerHTML = '';
   for (const suit of SUITS) {
     const row = view.table[suit];
     const red = suit === 'H' || suit === 'D';
+    const rowPlayed = !!justPlayedCard && justPlayedCard[0] === suit;
     const suitHead = (statusText, statusAttr = '') => `<div class="suit-row-head">
       <span class="suit-name"><span class="suit-symbol ${red ? 'red' : ''}">${SUIT_SYMBOLS[suit]}</span>${SUIT_NAMES[suit]}</span>
       <span class="suit-status" ${statusAttr}>${statusText}</span>
@@ -963,7 +970,8 @@ function renderTable(view) {
       .map((item) => {
         const suitSymbol = SUIT_SYMBOLS[suit];
         const rankText = rankLabel(item.rank);
-        return `<div class="card mini ${red ? 'red' : ''} ${item.ghost ? 'ghost' : ''}" title="${rankText}${suitSymbol}">
+        const played = !item.ghost && justPlayedCard === suit + rankLabel(item.rank);
+        return `<div class="card mini ${red ? 'red' : ''} ${item.ghost ? 'ghost' : ''} ${played ? 'just-played' : ''}" title="${rankText}${suitSymbol}">
           <span class="c-rank">${rankText}</span><span class="c-suit">${suitSymbol}</span>
         </div>`;
       })
@@ -974,7 +982,7 @@ function renderTable(view) {
     else if (row.lowClosed) status = 'Bawah tutup';
     container.insertAdjacentHTML(
       'beforeend',
-      `<div class="suit-row" data-suit="${suit}">
+      `<div class="suit-row ${rowPlayed ? 'played' : ''}" data-suit="${suit}">
         ${suitHead('', 'data-status')}
         <div class="suit-row-cards">${cardsHtml}</div>
       </div>`
@@ -1017,7 +1025,12 @@ function renderGame() {
     .map((p) => opponentHtml(p, view.players.findIndex((x) => x.id === p.id), view.turn === p.id))
     .join('');
 
-  renderTable(view);
+  const playEntries = view.log.filter((entry) => entry.type === 'play');
+  const lastPlay = playEntries.length ? playEntries[playEntries.length - 1] : null;
+  const playKey = lastPlay ? `${view.round}:${lastPlay.playerId}:${lastPlay.card}` : null;
+  const justPlayedCard = playKey && playKey !== app.lastPlayKey ? lastPlay.card : null;
+  app.lastPlayKey = playKey;
+  renderTable(view, justPlayedCard);
 
   const myTurn = view.phase === 'playing' && view.turn === view.myId;
   const turnPlayer = view.players.find((p) => p.id === view.turn);
@@ -1069,24 +1082,40 @@ function renderGame() {
   $('btn-pass').classList.toggle('hidden', !passMode);
 
   const handEl = $('hand');
+  const newDeal = app.handRound !== view.round;
+  app.handRound = view.round;
+  handEl.classList.toggle('deal-in', newDeal);
   if (!view.hand.length) {
     handEl.innerHTML = '<div class="hand-empty">Tidak ada kartu di tangan.</div>';
   } else {
     handEl.innerHTML = view.hand
-      .map((card) => {
+      .map((card, index) => {
         const isPlayable = playMap.has(card);
         const isKillable = discardMode && discardSet.has(card);
         const cls = ['card', 'hand-card', isRed(card) ? 'red' : '', isPlayable ? 'playable' : isKillable ? 'killable' : 'dim'].filter(Boolean).join(' ');
-        return `<button type="button" class="${cls}" data-card="${card}" aria-label="Kartu ${cardText(card)}">${cardInner(card)}</button>`;
+        return `<button type="button" class="${cls}" data-card="${card}" style="--i:${index}" aria-label="Kartu ${cardText(card)}">${cardInner(card)}</button>`;
       })
       .join('');
   }
   handEl.querySelectorAll('.hand-card').forEach((btn) => {
-    btn.addEventListener('click', () => onHandCardClick(btn.dataset.card, playMap, discardSet, discardMode));
+    btn.addEventListener('click', () => onHandCardClick(btn.dataset.card, playMap, discardSet, discardMode, btn));
   });
 }
 
-function onHandCardClick(card, playMap, discardSet, discardMode) {
+function dispatchWithCardAnimation(button, action) {
+  if (app.actionPending) return;
+  app.actionPending = true;
+  if (button) {
+    button.classList.add('playing');
+    button.disabled = true;
+  }
+  window.setTimeout(() => {
+    app.actionPending = false;
+    dispatchAction(action);
+  }, 160);
+}
+
+function onHandCardClick(card, playMap, discardSet, discardMode, button) {
   const view = app.view;
   if (!view || view.phase !== 'playing') return;
   if (view.turn !== view.myId) {
@@ -1096,14 +1125,14 @@ function onHandCardClick(card, playMap, discardSet, discardMode) {
   const options = playMap.get(card);
   if (options && options.length > 0) {
     if (options.length === 1) {
-      dispatchAction({ type: 'play', card, aceSide: options[0].aceSide });
+      dispatchWithCardAnimation(button, { type: 'play', card, aceSide: options[0].aceSide });
     } else {
-      openAceChoice(card, options);
+      openAceChoice(card, options, button);
     }
     return;
   }
   if (discardMode && discardSet.has(card)) {
-    openDiscardConfirm(card);
+    openDiscardConfirm(card, button);
     return;
   }
   const rank = cardRank(card);
@@ -1111,7 +1140,7 @@ function onHandCardClick(card, playMap, discardSet, discardMode) {
   else toast('Kartu ini belum bisa dimainkan sekarang');
 }
 
-function openAceChoice(card, options) {
+function openAceChoice(card, options, button) {
   const buttons = options
     .map((opt) => {
       const side = opt.aceSide;
@@ -1131,14 +1160,14 @@ function openAceChoice(card, options) {
         btn.addEventListener('click', () => {
           const side = btn.dataset.side;
           closeModal();
-          dispatchAction({ type: 'play', card, aceSide: side });
+          dispatchWithCardAnimation(button, { type: 'play', card, aceSide: side });
         });
       });
     },
   });
 }
 
-function openDiscardConfirm(card) {
+function openDiscardConfirm(card, button) {
   openModal({
     title: 'Buang Kartu Mati?',
     subtitle: `Kartu ${cardInline(card)} akan dibuang tertutup. Nilainya dihitung di akhir putaran dan tidak bisa dilihat lagi.`,
@@ -1150,7 +1179,7 @@ function openDiscardConfirm(card) {
     onMount(root) {
       root.querySelector('#btn-confirm-discard').addEventListener('click', () => {
         closeModal();
-        dispatchAction({ type: 'discard', card });
+        dispatchWithCardAnimation(button, { type: 'discard', card });
       });
     },
   });
