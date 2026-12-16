@@ -1032,7 +1032,7 @@ input {
   align-items: center;
   justify-content: center;
   min-height: calc(var(--mini-h) + 2px);
-  overflow: hidden;
+  overflow: visible;
   padding: 2px 0;
 }
 
@@ -1097,27 +1097,53 @@ input {
 
 .card.mini.just-played {
   z-index: 3;
-  animation: cardLand 0.34s cubic-bezier(0.2, 0.85, 0.3, 1.25) both;
+  transform-origin: 50% 90%;
+  animation: cardLand 0.52s cubic-bezier(0.32, 0.9, 0.36, 1) both;
 }
 
 @keyframes cardLand {
   0% {
     opacity: 0;
-    transform: scale(0.55) rotate(-7deg);
-    filter: brightness(1.6);
-    box-shadow: 0 0 22px rgba(246, 217, 150, 0.8);
+    transform: translateY(-64px) rotate(-10deg) scale(0.94);
+    filter: brightness(1.55);
+    box-shadow: 0 26px 34px rgba(0, 0, 0, 0.5), 0 0 22px rgba(246, 217, 150, 0.55);
   }
-  62% {
+  52% {
     opacity: 1;
-    transform: scale(1.12) rotate(1.5deg);
-    filter: brightness(1.15);
-    box-shadow: 0 0 16px rgba(246, 217, 150, 0.55);
+    transform: translateY(5px) rotate(3deg) scale(1.03);
+    filter: brightness(1.12);
+    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.4), 0 0 14px rgba(246, 217, 150, 0.42);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(-4px) rotate(-1.6deg) scale(1.01);
+    box-shadow: 0 8px 14px rgba(0, 0, 0, 0.32), 0 0 10px rgba(246, 217, 150, 0.26);
+  }
+  86% {
+    opacity: 1;
+    transform: translateY(2px) rotate(0.6deg) scale(1);
   }
   100% {
     opacity: 1;
-    transform: scale(1) rotate(0);
+    transform: translateY(0) rotate(0) scale(1);
     filter: brightness(1);
   }
+}
+
+.suit-row.closed {
+  border-color: rgba(232, 197, 116, 0.22);
+  background: linear-gradient(160deg, rgba(14, 40, 30, 0.72), rgba(7, 22, 16, 0.85));
+}
+
+.suit-row.closed .suit-row-cards .card:not(.ghost) {
+  filter: saturate(0.72) brightness(0.86);
+  opacity: 0.82;
+}
+
+.suit-row.closed .suit-status {
+  color: #ffb0a8;
+  border-color: rgba(255, 140, 130, 0.42);
+  background: rgba(120, 30, 25, 0.28);
 }
 
 .suit-row.played {
@@ -1347,6 +1373,15 @@ input {
   color: var(--muted-2);
   font-size: 13px;
   padding: 18px 0;
+}
+
+.celebrate-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 95;
+  pointer-events: none;
 }
 
 .toast-root {
