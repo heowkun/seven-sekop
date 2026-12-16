@@ -1,10 +1,24 @@
 import { GAMES, GAME_LIST, DEFAULT_GAME_ID } from './games/index.js';
+import { createHostRelay, createRelayGuestConnection } from './net-relay.js';
 
 const PREFIX = 'sevenskop-v1-';
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const NAME_KEY = 'seven-sekop:name';
 const BOT_NAMES = ['Bot Andi', 'Bot Sari', 'Bot Budi', 'Bot Rina', 'Bot Joko', 'Bot Dewi', 'Bot Tono', 'Bot Wati'];
 const BOT_DELAY_MS = 850;
+const PEER_CONFIG = {
+  debug: 1,
+  config: {
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun2.l.google.com:19302' },
+      { urls: 'stun:stun.cloudflare.com:3478' },
+      { urls: 'stun:stun.relay.metered.ca:80' },
+    ],
+    iceCandidatePoolSize: 4,
+  },
+};
 
 const $ = (id) => document.getElementById(id);
 
@@ -27,6 +41,8 @@ const app = {
   hostTokens: new Map(),
   hostConns: new Map(),
   hostConnected: new Map(),
+  hostRelay: null,
+  keepaliveTimer: null,
   guestConn: null,
   guestAttempt: null,
   botTimer: null,
@@ -165,9 +181,23 @@ function hideNetOverlay() {
 }
 
 function cleanupConnection() {
+  if (app.keepaliveTimer) {
+    clearInterval(app.keepaliveTimer);
+    app.keepaliveTimer = null;
+  }
+  if (app.hostRelay) {
+    const relay = app.hostRelay;
+    app.hostRelay = null;
+    try {
+      relay.close();
+    } catch (e) {
+      void e;
+    }
+  }
   if (app.guestAttempt) {
     app.guestAttempt.done = true;
     clearTimeout(app.guestAttempt.timer);
+    clearTimeout(app.guestAttempt.rtcTimer);
   }
   app.guestAttempt = null;
   if (app.guestConn) {
@@ -188,6 +218,25 @@ function cleanupConnection() {
       void e;
     }
   }
+}
+
+function ensureHostConnected() {
+  if (app.role !== 'host') return;
+  if (app.peer && !app.peer.destroyed && app.peer.disconnected) {
+    try {
+      app.peer.reconnect();
+    } catch (e) {
+      void e;
+    }
+  }
+  if (app.hostRelay) {
+    app.hostRelay.ensureConnected();
+  }
+}
+
+function startHostKeepalive() {
+  if (app.keepaliveTimer) clearInterval(app.keepaliveTimer);
+  app.keepaliveTimer = setInterval(ensureHostConnected, 15000);
 }
 
 function setGame(gameId) {
@@ -280,21 +329,77 @@ function createRoom(rawName) {
 
 function attemptHostPeer(attempt) {
   if (app.role !== 'host') return;
-  if (typeof Peer === 'undefined') {
-    app.role = null;
-    setCreateBusy(false);
-    toast('Modul koneksi gagal dimuat. Muat ulang halaman.', 'error');
-    return;
-  }
   const code = generateCode();
   const peerId = PREFIX + code;
+
+  function openHostLobby(withPeer) {
+    app.code = code;
+    app.hostId = 'p1';
+    app.myId = 'p1';
+    if (!app.hostRelay) {
+      app.hostRelay = createHostRelay(code, {
+        onConnection: (conn) => onGuestConnection(conn),
+      });
+    }
+    startHostKeepalive();
+    setCreateBusy(false);
+    showScreen('lobby');
+    broadcastLobby();
+    if (!withPeer) {
+      toast('Terhubung lewat jalur cadangan (relay). Teman tetap bisa bergabung.');
+    }
+  }
+
+  function fallbackHostRelayOnly(reasonMessage) {
+    if (app.role !== 'host') return;
+    if (app.peer) {
+      try {
+        app.peer.destroy();
+      } catch (e) {
+        void e;
+      }
+      app.peer = null;
+    }
+    let settledRelay = false;
+    const relayTimer = setTimeout(() => {
+      if (settledRelay || app.role !== 'host') return;
+      settledRelay = true;
+      cleanupConnection();
+      app.role = null;
+      setCreateBusy(false);
+      toast(reasonMessage || 'Server koneksi tidak merespons. Coba lagi.', 'error');
+      showScreen('home');
+    }, 5500);
+    app.hostRelay = createHostRelay(code, {
+      onConnection: (conn) => onGuestConnection(conn),
+      onReady() {
+        if (settledRelay || app.role !== 'host') return;
+        settledRelay = true;
+        clearTimeout(relayTimer);
+        openHostLobby(false);
+      },
+      onError() {
+        if (settledRelay || app.role !== 'host') return;
+        settledRelay = true;
+        clearTimeout(relayTimer);
+        cleanupConnection();
+        app.role = null;
+        setCreateBusy(false);
+        toast(reasonMessage || 'Gagal membuat kamar. Periksa koneksi internetmu.', 'error');
+        showScreen('home');
+      },
+    });
+  }
+
+  if (typeof Peer === 'undefined') {
+    fallbackHostRelayOnly('Modul koneksi gagal dimuat. Muat ulang halaman.');
+    return;
+  }
   let peer;
   try {
-    peer = new Peer(peerId, { debug: 1 });
+    peer = new Peer(peerId, PEER_CONFIG);
   } catch (err) {
-    app.role = null;
-    setCreateBusy(false);
-    toast('Gagal membuat koneksi: ' + (err.message || 'error'), 'error');
+    fallbackHostRelayOnly('Gagal membuat koneksi: ' + (err.message || 'error'));
     return;
   }
   app.peer = peer;
@@ -302,14 +407,10 @@ function attemptHostPeer(attempt) {
   const timer = setTimeout(() => {
     if (settled) return;
     settled = true;
-    if (app.peer === peer) {
-      cleanupConnection();
-      app.role = null;
-      setCreateBusy(false);
-      toast('Server koneksi tidak merespons. Coba lagi.', 'error');
-      showScreen('home');
+    if (app.peer === peer && app.role === 'host') {
+      fallbackHostRelayOnly('Server koneksi tidak merespons. Coba lagi.');
     }
-  }, 12000);
+  }, 9000);
 
   peer.on('open', () => {
     if (settled) {
@@ -332,9 +433,6 @@ function attemptHostPeer(attempt) {
     }
     settled = true;
     clearTimeout(timer);
-    app.code = code;
-    app.hostId = 'p1';
-    app.myId = 'p1';
     peer.on('connection', (conn) => onGuestConnection(conn));
     peer.on('disconnected', () => {
       if (app.peer === peer) {
@@ -345,9 +443,7 @@ function attemptHostPeer(attempt) {
         }
       }
     });
-    setCreateBusy(false);
-    showScreen('lobby');
-    broadcastLobby();
+    openHostLobby(true);
   });
 
   peer.on('error', (err) => {
@@ -370,10 +466,7 @@ function attemptHostPeer(attempt) {
       attemptHostPeer(attempt + 1);
       return;
     }
-    app.role = null;
-    setCreateBusy(false);
-    toast('Gagal membuat kamar: ' + ((err && (err.type || err.message)) || 'error'), 'error');
-    showScreen('home');
+    fallbackHostRelayOnly('Gagal membuat kamar: ' + ((err && (err.type || err.message)) || 'error'));
   });
 }
 
@@ -482,7 +575,7 @@ function applySettings(patch, { live = false } = {}) {
   broadcastLobby();
 }
 
-function scheduleBotTurn() {
+function scheduleBotTurn(delayMs = BOT_DELAY_MS) {
   if (app.botTimer) {
     clearTimeout(app.botTimer);
     app.botTimer = null;
@@ -498,7 +591,7 @@ function scheduleBotTurn() {
     const action = app.game.botAction(state, botId);
     if (!action) return;
     handleAction(botId, action);
-  }, BOT_DELAY_MS);
+  }, delayMs);
 }
 
 function buildCtx() {
@@ -696,7 +789,8 @@ function handleAction(playerId, action) {
   }
   broadcastState();
   if (action.type === 'nextRound' || action.type === 'reset') maybeShowResults();
-  scheduleBotTurn();
+  const nextDelay = typeof app.game.botDelayMs === 'function' ? app.game.botDelayMs(state, action, result) : BOT_DELAY_MS;
+  scheduleBotTurn(Number.isFinite(nextDelay) ? nextDelay : BOT_DELAY_MS);
 }
 
 function dispatchAction(action) {
@@ -736,7 +830,9 @@ function hideJoinError() {
   el.classList.add('hidden');
 }
 
-function showJoinLoading() {
+function showJoinLoading(text = 'Menghubungkan ke kamar...') {
+  const label = $('join-loading-text');
+  if (label) label.textContent = text;
   $('join-loading').classList.remove('hidden');
 }
 
@@ -752,32 +848,26 @@ function connectAsGuest(name, code) {
   app.myId = null;
   app.hostId = null;
   app.token = localStorage.getItem('seven-sekop:token:' + code) || ('t' + randomId(20));
-  showJoinLoading();
+  showJoinLoading('Menghubungkan ke kamar...');
   $('btn-join-submit').disabled = true;
   hideJoinError();
-  if (typeof Peer === 'undefined') {
-    app.role = null;
-    $('btn-join-submit').disabled = false;
-    showJoinError('Modul koneksi gagal dimuat. Muat ulang halaman.');
-    return;
-  }
-  let peer;
-  try {
-    peer = new Peer('g-' + randomId(12), { debug: 1 });
-  } catch (err) {
-    app.role = null;
-    $('btn-join-submit').disabled = false;
-    showJoinError('Gagal memulai koneksi: ' + (err.message || 'error'));
-    return;
-  }
-  const attempt = { done: false, accepted: false, timer: null, peer };
+
+  const attempt = {
+    done: false,
+    accepted: false,
+    viaRelay: false,
+    timer: null,
+    rtcTimer: null,
+    peer: null,
+    conn: null,
+  };
   app.guestAttempt = attempt;
-  app.peer = peer;
 
   const fail = (message) => {
     if (attempt.done) return;
     attempt.done = true;
     clearTimeout(attempt.timer);
+    clearTimeout(attempt.rtcTimer);
     cleanupConnection();
     app.role = null;
     $('btn-join-submit').disabled = false;
@@ -786,21 +876,11 @@ function connectAsGuest(name, code) {
     else toast(message, 'error');
   };
 
-  attempt.timer = setTimeout(() => fail('Waktu habis. Pastikan host masih membuka kamar dan kode benar.'), 15000);
-
-  peer.on('open', () => {
-    if (app.guestAttempt !== attempt || app.peer !== peer) return;
-    let conn;
-    try {
-      conn = peer.connect(PREFIX + code, { reliable: true, serialization: 'json' });
-    } catch (err) {
-      fail('Gagal terhubung ke kamar.');
-      return;
-    }
+  function wireConnection(conn) {
     attempt.conn = conn;
     app.guestConn = conn;
     conn.on('open', () => {
-      if (app.guestAttempt !== attempt) {
+      if (app.guestAttempt !== attempt || attempt.conn !== conn) {
         try {
           conn.close();
         } catch (e) {
@@ -808,10 +888,11 @@ function connectAsGuest(name, code) {
         }
         return;
       }
+      clearTimeout(attempt.rtcTimer);
       conn.send({ type: 'join', name, token: app.token });
     });
     conn.on('data', (msg) => {
-      if (app.guestAttempt !== attempt) return;
+      if (app.guestAttempt !== attempt || attempt.conn !== conn) return;
       if (!msg || typeof msg !== 'object') return;
       if (msg.type === 'error' && !attempt.accepted) {
         fail(msg.message || 'Tidak bisa bergabung ke kamar.');
@@ -821,6 +902,7 @@ function connectAsGuest(name, code) {
         attempt.accepted = true;
         attempt.done = true;
         clearTimeout(attempt.timer);
+        clearTimeout(attempt.rtcTimer);
         hideJoinLoading();
         hideJoinError();
         $('btn-join-submit').disabled = false;
@@ -828,30 +910,123 @@ function connectAsGuest(name, code) {
       onHostMessage(msg);
     });
     conn.on('close', () => {
-      if (app.guestAttempt !== attempt) return;
+      if (app.guestAttempt !== attempt || attempt.conn !== conn) return;
       if (!attempt.accepted) {
+        if (!attempt.viaRelay) {
+          tryRelayFallback('Koneksi langsung tertutup, menyambung lewat jalur cadangan...');
+          return;
+        }
         fail('Koneksi ke kamar ditutup. Mungkin kamar penuh atau permainan sudah mulai.');
         return;
       }
       showNetOverlay('Koneksi Terputus', 'Host menutup kamar atau koneksi internet terputus.');
     });
     conn.on('error', () => {
-      if (app.guestAttempt === attempt && !attempt.accepted) fail('Gagal terhubung ke host.');
+      if (app.guestAttempt !== attempt || attempt.conn !== conn || attempt.accepted) return;
+      if (!attempt.viaRelay) {
+        tryRelayFallback('Jalur langsung terhalang, menyambung lewat jalur cadangan...');
+      } else {
+        fail('Kamar tidak ditemukan atau host sudah menutup kamar. Pastikan kode benar.');
+      }
     });
+  }
+
+  function teardownPeerOnly() {
+    if (attempt.conn && !attempt.conn.isRelay) {
+      const oldConn = attempt.conn;
+      attempt.conn = null;
+      app.guestConn = null;
+      try {
+        oldConn.close();
+      } catch (e) {
+        void e;
+      }
+    }
+    if (attempt.peer) {
+      const oldPeer = attempt.peer;
+      attempt.peer = null;
+      if (app.peer === oldPeer) app.peer = null;
+      try {
+        oldPeer.destroy();
+      } catch (e) {
+        void e;
+      }
+    }
+  }
+
+  function tryRelayFallback(statusText) {
+    if (attempt.done || attempt.accepted || attempt.viaRelay || app.guestAttempt !== attempt) return;
+    attempt.viaRelay = true;
+    clearTimeout(attempt.rtcTimer);
+    clearTimeout(attempt.timer);
+    teardownPeerOnly();
+    showJoinLoading(statusText || 'Jalur langsung terhalang, menyambung lewat jalur cadangan...');
+    const relayConn = createRelayGuestConnection(code, { timeoutMs: 11000 });
+    attempt.timer = setTimeout(() => {
+      fail('Waktu habis. Pastikan host masih membuka kamar dan kode benar.');
+    }, 12000);
+    wireConnection(relayConn);
+  }
+
+  if (typeof Peer === 'undefined') {
+    tryRelayFallback('Menghubungkan lewat jalur cadangan...');
+    return;
+  }
+
+  let peer;
+  try {
+    peer = new Peer('g-' + randomId(12), PEER_CONFIG);
+  } catch (err) {
+    void err;
+    tryRelayFallback('Menghubungkan lewat jalur cadangan...');
+    return;
+  }
+  attempt.peer = peer;
+  app.peer = peer;
+  attempt.rtcTimer = setTimeout(() => {
+    if (!attempt.accepted && !attempt.viaRelay) {
+      tryRelayFallback('Koneksi antar jaringan butuh relay, menyambung lewat jalur cadangan...');
+    }
+  }, 7500);
+  attempt.timer = setTimeout(() => fail('Waktu habis. Pastikan host masih membuka kamar dan kode benar.'), 22000);
+
+  peer.on('open', () => {
+    if (app.guestAttempt !== attempt || app.peer !== peer || attempt.viaRelay) return;
+    let conn;
+    try {
+      conn = peer.connect(PREFIX + code, { reliable: true, serialization: 'json' });
+    } catch (err) {
+      void err;
+      tryRelayFallback('Menghubungkan lewat jalur cadangan...');
+      return;
+    }
+    wireConnection(conn);
+    const pc = conn && conn.peerConnection;
+    if (pc && typeof pc.addEventListener === 'function') {
+      pc.addEventListener('iceconnectionstatechange', () => {
+        if (attempt.done || attempt.accepted || attempt.viaRelay || attempt.conn !== conn) return;
+        if (pc.iceConnectionState === 'failed') {
+          tryRelayFallback('Jalur langsung terhalang NAT, menyambung lewat jalur cadangan...');
+        }
+      });
+    }
   });
 
   peer.on('error', (err) => {
-    if (app.guestAttempt !== attempt) return;
+    if (app.guestAttempt !== attempt || attempt.viaRelay) return;
     if (attempt.accepted) {
       if (err && err.type === 'network') toast('Koneksi ke server terganggu...', 'error');
       return;
     }
-    if (err && err.type === 'peer-unavailable') fail('Kamar tidak ditemukan. Pastikan kode benar dan host masih membuka game.');
-    else fail('Koneksi gagal: ' + ((err && (err.message || err.type)) || 'tidak diketahui'));
+    if (err && err.type === 'peer-unavailable') {
+      tryRelayFallback('Mengecek kamar lewat jalur cadangan...');
+    } else {
+      tryRelayFallback('Menghubungkan lewat jalur cadangan...');
+    }
   });
 
   peer.on('disconnected', () => {
-    if (app.peer === peer && !attempt.done) {
+    if (app.peer === peer && !attempt.done && !attempt.viaRelay) {
       try {
         peer.reconnect();
       } catch (e) {
@@ -1337,6 +1512,10 @@ function bindEvents() {
       event.preventDefault();
       event.returnValue = '';
     }
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') ensureHostConnected();
   });
 }
 

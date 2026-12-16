@@ -2579,7 +2579,7 @@ input {
   height: 20%;
   z-index: 1;
   border-radius: 50%;
-  background: conic-gradient(from 45deg, #e14b4b 0 25%, #35b96f 0 50%, #f0c33c 0 75%, #4d8df0 0 100%);
+  background: conic-gradient(from -45deg, #35b96f 0 25%, #f0c33c 0 50%, #4d8df0 0 75%, #e14b4b 0 100%);
   border: 2px solid rgba(232, 197, 116, 0.5);
   display: grid;
   place-items: center;
@@ -2587,7 +2587,7 @@ input {
 }
 
 .ludo-center-mark {
-  width: 54%;
+  width: 34%;
   aspect-ratio: 1;
   border-radius: 50%;
   background: #0a1d14;
@@ -2595,7 +2595,7 @@ input {
   color: var(--gold-bright);
   display: grid;
   place-items: center;
-  font-size: clamp(10px, 1.8vw, 16px);
+  font-size: clamp(8px, 1.3vw, 13px);
 }
 
 .ludo-token {
@@ -2656,6 +2656,59 @@ input {
 
 .ludo-token.can-move:hover {
   transform: translate(-50%, -50%) scale(1.2);
+}
+
+.ludo-token.stepping {
+  z-index: 11;
+  transition: left 0.13s ease-out, top 0.13s ease-out, transform 0.13s ease, box-shadow 0.15s ease;
+}
+
+.ludo-token.hopping {
+  animation: ludo-hop 0.14s ease-out;
+}
+
+@keyframes ludo-hop {
+  0% {
+    transform: translate(-50%, -50%) scale(1);
+  }
+  50% {
+    transform: translate(-50%, -72%) scale(1.24);
+    box-shadow: 0 8px 14px rgba(0, 0, 0, 0.55);
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+.ludo-token.is-home {
+  width: 3.9%;
+  height: 3.9%;
+  font-size: clamp(6.5px, 1vw, 9px);
+  z-index: 5;
+  border-color: #ffe066;
+  box-shadow: 0 0 8px rgba(255, 224, 102, 0.65), 0 2px 5px rgba(0, 0, 0, 0.55);
+}
+
+.ludo-crown {
+  position: absolute;
+  left: 50%;
+  top: -58%;
+  width: 118%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.75));
+  line-height: 0;
+}
+
+.ludo-crown svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.ludo-token-num {
+  position: relative;
+  z-index: 1;
 }
 
 .ludo-side {
@@ -2727,6 +2780,62 @@ input {
 
 .ludo-die i.on {
   background: #1c2c24;
+}
+
+.ludo-die.rolling {
+  animation: ludo-dice-roll 0.58s cubic-bezier(0.36, 0.07, 0.19, 0.97) infinite;
+  box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.12), 0 8px 20px rgba(232, 197, 116, 0.35);
+}
+
+.ludo-die.landed {
+  animation: ludo-dice-land 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes ludo-dice-roll {
+  0% {
+    transform: rotate(0deg) scale(1);
+  }
+  20% {
+    transform: rotate(-16deg) scale(1.08) translateY(-3px);
+  }
+  45% {
+    transform: rotate(18deg) scale(0.96) translateY(2px);
+  }
+  70% {
+    transform: rotate(-12deg) scale(1.06) translateY(-2px);
+  }
+  100% {
+    transform: rotate(360deg) scale(1);
+  }
+}
+
+@keyframes ludo-dice-land {
+  0% {
+    transform: scale(1.18);
+  }
+  60% {
+    transform: scale(0.94);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.ludo-sound-btn {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(8, 26, 19, 0.72);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.ludo-sound-btn:hover {
+  border-color: var(--gold);
+  color: var(--ink);
 }
 
 .ludo-die-empty {
@@ -2841,7 +2950,8 @@ input {
 }
 
 .ludo-hand-token.done {
-  opacity: 0.55;
+  opacity: 0.92;
+  border-color: rgba(255, 224, 102, 0.45);
 }
 
 .ludo-hand-token.can-move {
@@ -2852,6 +2962,7 @@ input {
 }
 
 .ludo-hand-pip {
+  position: relative;
   width: 27px;
   height: 27px;
   flex: 0 0 auto;
@@ -2864,6 +2975,28 @@ input {
   font-weight: 800;
   color: #fff;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+
+.ludo-hand-token.done .ludo-hand-pip {
+  border-color: #ffe066;
+  box-shadow: 0 0 8px rgba(255, 224, 102, 0.45);
+}
+
+.ludo-hand-crown {
+  position: absolute;
+  left: 50%;
+  top: -11px;
+  width: 20px;
+  transform: translateX(-50%);
+  line-height: 0;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.7));
+  pointer-events: none;
+}
+
+.ludo-hand-crown svg {
+  width: 100%;
+  height: auto;
+  display: block;
 }
 
 .ludo-hand-text {
@@ -2929,10 +3062,15 @@ input {
     grid-template-areas:
       "roll status"
       "roll streak"
-      "legend legend";
+      "legend sound";
     align-items: center;
     gap: 6px 12px;
     padding: 0;
+  }
+
+  .ludo-sound-btn {
+    grid-area: sound;
+    justify-self: end;
   }
 
   .ludo-roll {
@@ -2989,6 +3127,12 @@ input {
     font-size: 8px;
   }
 
+  .ludo-token.is-home {
+    width: 4.3%;
+    height: 4.3%;
+    font-size: 7px;
+  }
+
   .ludo-hand {
     gap: 6px;
   }
@@ -3012,8 +3156,13 @@ input {
     grid-template-areas:
       "roll"
       "status"
-      "streak";
+      "streak"
+      "sound";
     justify-items: center;
+  }
+
+  .ludo-sound-btn {
+    justify-self: center;
   }
 
   .ludo-roll {

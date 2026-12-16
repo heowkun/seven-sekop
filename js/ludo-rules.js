@@ -141,6 +141,7 @@ export function createLudoMatch(players) {
     lastDice: null,
     sixStreak: 0,
     winnerId: null,
+    rollNumber: 0,
     moveNumber: 0,
     lastMove: null,
     log: [],
@@ -159,6 +160,7 @@ export function resetLudoMatch(state) {
   state.lastDice = null;
   state.sixStreak = 0;
   state.winnerId = null;
+  state.rollNumber = 0;
   state.moveNumber = 0;
   state.lastMove = null;
   state.log = [];
@@ -195,6 +197,7 @@ export function rollLudoDice(state, playerId, rng = Math.random) {
   const dice = 1 + Math.floor(value * 6);
   state.dice = dice;
   state.lastDice = dice;
+  state.rollNumber = (state.rollNumber || 0) + 1;
   if (dice === 6) state.sixStreak += 1;
   else state.sixStreak = 0;
   pushLog(state, { type: 'roll', playerId, dice });
@@ -332,6 +335,7 @@ export function ludoViewForPlayer(state, playerId) {
     lastDice: state.lastDice,
     sixStreak: state.sixStreak,
     winnerId: state.winnerId,
+    rollNumber: state.rollNumber || 0,
     moveNumber: state.moveNumber,
     lastMove: state.lastMove,
     boardTokens,

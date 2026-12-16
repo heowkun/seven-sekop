@@ -20,6 +20,7 @@ import {
   isSafeProgress,
 } from '../js/ludo-rules.js';
 import { chooseLudoBotAction } from '../js/ludo-bot.js';
+import { buildMovePath, botDelayMs } from '../js/games/ludo.js';
 
 function players(n) {
   return Array.from({ length: n }, (_, i) => ({ id: 'p' + (i + 1), name: 'P' + (i + 1), isBot: i > 0 }));
@@ -272,4 +273,32 @@ test('simulasi bot Ludo selesai untuk 2-4 pemain', () => {
       assert.equal(view.players.find((p) => p.id === state.winnerId).home, 4);
     }
   }
+});
+
+test('rollNumber, buildMovePath langkah per petak, dan botDelayMs', () => {
+  const state = createLudoMatch(players(2));
+  assert.equal(state.rollNumber, 0);
+  rollLudoDice(state, 'p1', () => 0.99);
+  assert.equal(state.rollNumber, 1);
+  assert.equal(ludoViewForPlayer(state, 'p1').rollNumber, 1);
+  resetLudoMatch(state);
+  assert.equal(state.rollNumber, 0);
+
+  const outYard = buildMovePath('R', { token: 0, from: -1, to: 0 });
+  assert.equal(outYard.length, 1);
+  assert.equal(outYard[0].isHome, false);
+
+  const walk = buildMovePath('R', { token: 0, from: 2, to: 6 });
+  assert.equal(walk.length, 4);
+  assert.equal(walk.every((s) => s.isHome === false), true);
+  assert.notEqual(walk[0].left, walk[1].left);
+
+  const toFinish = buildMovePath('R', { token: 1, from: 53, to: FINISH });
+  assert.equal(toFinish.length, 3);
+  assert.equal(toFinish[0].isHome, false);
+  assert.equal(toFinish[1].isHome, false);
+  assert.equal(toFinish[2].isHome, true);
+
+  assert.ok(botDelayMs(state, { type: 'move' }, { move: { from: 0, to: 6 } }) > 1000);
+  assert.ok(botDelayMs(state, { type: 'roll' }, { noMoves: true }) >= 1000);
 });
