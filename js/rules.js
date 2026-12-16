@@ -114,7 +114,7 @@ export function createMatch(players, target = 100, rng = Math.random) {
     phase: 'playing',
     round: 1,
     target: safeTarget,
-    players: players.map((p) => ({ id: p.id, name: p.name })),
+    players: players.map((p) => ({ id: p.id, name: p.name, isBot: !!p.isBot })),
     scores: {},
     hands: {},
     dead: {},
@@ -313,6 +313,7 @@ export function viewForPlayer(state, playerId, meta = {}) {
     players: state.players.map((p) => ({
       id: p.id,
       name: p.name,
+      isBot: !!p.isBot,
       cardCount: (state.hands[p.id] || []).length,
       deadCount: (state.dead[p.id] || []).length,
       score: state.scores[p.id],
