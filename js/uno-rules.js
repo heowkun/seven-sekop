@@ -96,12 +96,12 @@ function nextPlayerId(state, fromId) {
 
 function drawOne(state, rng) {
   if (state.deck.length === 0) {
-    if (state.discard.length <= 1) return null;
-    const top = state.discard.pop();
+    const top = state.discard.pop() || null;
     state.deck = shuffle(state.discard, rng);
-    state.discard = [top];
+    state.discard = top ? [top] : [];
+    if (state.deck.length === 0) state.deck = shuffle(makeUnoDeck(), rng);
   }
-  return state.deck.pop();
+  return state.deck.pop() || null;
 }
 
 function drawCards(state, playerId, count, rng) {
@@ -115,6 +115,18 @@ function drawCards(state, playerId, count, rng) {
   return drawn;
 }
 
+function refreshUnoStatus(state, playerId) {
+  if (!state.unoCalled) state.unoCalled = {};
+  if (!Array.isArray(state.unoPending)) state.unoPending = [];
+  const count = (state.hands[playerId] || []).length;
+  if (count === 1) {
+    if (!state.unoCalled[playerId] && !state.unoPending.includes(playerId)) state.unoPending.push(playerId);
+  } else {
+    state.unoCalled[playerId] = false;
+    state.unoPending = state.unoPending.filter((id) => id !== playerId);
+  }
+}
+
 function dealRound(state, rng) {
   const full = shuffle(makeUnoDeck(), rng);
   state.hands = {};
@@ -122,6 +134,8 @@ function dealRound(state, rng) {
   state.discard = [];
   state.drawnCard = null;
   state.direction = 1;
+  state.unoCalled = {};
+  state.unoPending = [];
   const n = state.players.length;
   for (let r = 0; r < 7; r++) {
     for (let i = 0; i < n; i++) {
@@ -195,6 +209,8 @@ function finishRound(state, winnerId) {
   state.drawnCard = null;
   state.phase = totals[winnerId] >= state.target ? 'gameEnd' : 'roundEnd';
   state.log.push({ type: 'roundEnd', round: state.round, winnerId, gained });
+  state.unoPending = [];
+  state.unoCalled = {};
 }
 
 export function createUnoMatch(players, target = 500, rng = Math.random) {
@@ -222,6 +238,8 @@ export function createUnoMatch(players, target = 500, rng = Math.random) {
     drawnCard: null,
     log: [],
     lastRound: null,
+    unoCalled: {},
+    unoPending: [],
   };
   for (const p of state.players) state.scores[p.id] = 0;
   dealRound(state, rng);
@@ -261,7 +279,7 @@ export function legalMoves(state, playerId) {
   return { plays, canDraw: true, canPass: false };
 }
 
-export function playUnoCard(state, playerId, card, chosenColor = null, rng = Math.random) {
+export function playUnoCard(state, playerId, card, chosenColor = null, rng = Math.random, declareUno = false) {
   if (state.phase !== 'playing') return { ok: false, error: 'Permainan tidak sedang berjalan' };
   if (state.turn !== playerId) return { ok: false, error: 'Bukan giliranmu' };
   const hand = state.hands[playerId];
@@ -282,6 +300,8 @@ export function playUnoCard(state, playerId, card, chosenColor = null, rng = Mat
   const value = isWild(card) ? (card === 'W+4' ? '+4' : 'W') : card.slice(1);
   state.log.push({ type: 'play', playerId, card, color: isWild(card) ? color : null });
   if (state.log.length > 60) state.log.splice(0, state.log.length - 60);
+  refreshUnoStatus(state, playerId);
+  if (declareUno && state.hands[playerId].length === 1) callUno(state, playerId, rng);
 
   if (state.hands[playerId].length === 0) {
     finishRound(state, playerId);
@@ -293,6 +313,7 @@ export function playUnoCard(state, playerId, card, chosenColor = null, rng = Mat
     const count = value === '+4' ? 4 : 2;
     const victim = nextPlayerId(state, playerId);
     drawCards(state, victim, count, rng);
+    refreshUnoStatus(state, victim);
     state.turn = nextPlayerId(state, victim);
   } else if (value === 'X') {
     state.turn = nextPlayerId(state, nextPlayerId(state, playerId));
@@ -322,6 +343,7 @@ export function drawUnoCard(state, playerId, rng = Math.random) {
   state.hands[playerId].push(card);
   state.log.push({ type: 'draw', playerId });
   if (state.log.length > 60) state.log.splice(0, state.log.length - 60);
+  refreshUnoStatus(state, playerId);
   if (isPlayable(state, card)) {
     state.drawnCard = card;
     return { ok: true, drawnPlayable: true };
@@ -341,6 +363,38 @@ export function passUnoTurn(state, playerId) {
   return { ok: true };
 }
 
+export function callUno(state, playerId, rng = Math.random) {
+  if (state.phase !== 'playing') return { ok: false, error: 'Permainan tidak sedang berjalan' };
+  if (!state.players.some((p) => p.id === playerId)) return { ok: false, error: 'Pemain tidak dikenal' };
+  if (!state.unoCalled) state.unoCalled = {};
+  if (!Array.isArray(state.unoPending)) state.unoPending = [];
+
+  const pending = state.unoPending.slice();
+  const others = pending.filter((id) => id !== playerId);
+  const isSelf = (state.hands[playerId] || []).length === 1 && !state.unoCalled[playerId];
+
+  if (isSelf) {
+    state.unoCalled[playerId] = true;
+    state.unoPending = pending.filter((id) => id !== playerId);
+    state.log.push({ type: 'uno', playerId });
+    if (state.log.length > 60) state.log.splice(0, state.log.length - 60);
+    return { ok: true, self: true };
+  }
+
+  if (others.length > 0) {
+    const targetId = others[others.length - 1];
+    state.unoPending = pending.filter((id) => id !== targetId);
+    state.unoCalled[targetId] = false;
+    const drawn = drawCards(state, targetId, 3, rng);
+    refreshUnoStatus(state, targetId);
+    state.log.push({ type: 'unoPenalty', playerId, targetId, drawn });
+    if (state.log.length > 60) state.log.splice(0, state.log.length - 60);
+    return { ok: true, caught: true, targetId, drawn };
+  }
+
+  return { ok: false, error: 'Tidak ada pemain yang bisa dipanggil UNO saat ini' };
+}
+
 export function unoViewForPlayer(state, playerId, meta = {}) {
   return {
     phase: state.phase,
@@ -350,9 +404,12 @@ export function unoViewForPlayer(state, playerId, meta = {}) {
     direction: state.direction,
     top: topCard(state),
     deckCount: state.deck.length,
+    drawCount: state.deck.length + Math.max(0, state.discard.length - 1),
     discardCount: state.discard.length,
     turn: state.turn,
     drawnCard: state.turn === playerId ? state.drawnCard : null,
+    unoCalled: !!(state.unoCalled && state.unoCalled[playerId]),
+    unoPending: Array.isArray(state.unoPending) ? state.unoPending.slice() : [],
     players: state.players.map((p) => ({
       id: p.id,
       name: p.name,
