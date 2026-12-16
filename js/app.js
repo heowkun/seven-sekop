@@ -1,5 +1,6 @@
 import { GAMES, GAME_LIST, DEFAULT_GAME_ID } from './games/index.js';
 import { createHostRelay, createRelayGuestConnection } from './net-relay.js';
+import { isMuted, toggleMuted, unlockAudio } from './sound.js';
 
 const PREFIX = 'sevenskop-v1-';
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -1112,7 +1113,7 @@ function renderLobby() {
   $('lobby-code').textContent = lobby.code;
   const link = buildInviteLink(lobby.code);
   $('lobby-link-text').textContent = link;
-  $('btn-share-wa').href = 'https://wa.me/?text=' + encodeURIComponent(`Ayo main ${game.meta.title}! Gabung ke kamarku lewat link ini: ${link}`);
+  $('btn-share-wa').href = 'https://wa.me/?text=' + encodeURIComponent(`Ayo main ${game.meta.title} di Daily Fraud! Gabung ke kamarku lewat link ini: ${link}`);
 
   const picker = $('lobby-games');
   picker.innerHTML = GAME_LIST.map((g) => {
@@ -1386,7 +1387,25 @@ function copyText(text) {
   });
 }
 
+function syncSoundButton() {
+  const btn = $('btn-sound');
+  if (!btn) return;
+  const muted = isMuted();
+  btn.textContent = muted ? '🔇' : '🔊';
+  btn.setAttribute('aria-label', muted ? 'Nyalakan suara' : 'Matikan suara');
+  btn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+  btn.title = muted ? 'Suara mati (klik untuk nyalakan)' : 'Suara aktif (klik untuk matikan)';
+}
+
 function bindEvents() {
+  syncSoundButton();
+  const soundBtn = $('btn-sound');
+  if (soundBtn) {
+    soundBtn.addEventListener('click', () => {
+      toggleMuted();
+      syncSoundButton();
+    });
+  }
   const savedName = localStorage.getItem(NAME_KEY) || '';
   $('home-name').value = savedName;
   $('join-name').value = savedName;
@@ -1500,8 +1519,14 @@ function bindEvents() {
   $('btn-results').addEventListener('click', () => {
     if (app.view && app.game && typeof app.game.openResults === 'function') app.game.openResults(buildCtx());
   });
-  $('btn-pass').addEventListener('click', () => dispatchAction({ type: 'pass' }));
-  $('btn-uno').addEventListener('click', () => dispatchAction({ type: 'callUno' }));
+  $('btn-pass').addEventListener('click', () => {
+    unlockAudio();
+    dispatchAction({ type: 'pass' });
+  });
+  $('btn-uno').addEventListener('click', () => {
+    unlockAudio();
+    dispatchAction({ type: 'callUno' });
+  });
 
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && isModalOpen() && app.modalDismissible) closeModal();

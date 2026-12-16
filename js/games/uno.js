@@ -15,6 +15,7 @@ import {
   unoViewForPlayer,
 } from '../uno-rules.js';
 import { chooseUnoBotAction } from '../uno-bot.js';
+import { playCardPlaySound, playCardDrawSound, playPassSound, playUnoCallSound, unlockAudio } from '../sound.js';
 
 export const meta = {
   id: 'uno',
@@ -28,10 +29,12 @@ export const meta = {
 const COLOR_HEX = { R: '#e0453f', Y: '#e8b823', G: '#2fa35a', B: '#3373d6' };
 
 let lastTopKey = null;
+let lastEventKey = null;
 let handRound = null;
 
 export function resetViewState() {
   lastTopKey = null;
+  lastEventKey = null;
   handRound = null;
 }
 
@@ -224,6 +227,28 @@ export function render(ctx) {
   const justPlayed = topKey && topKey !== lastTopKey;
   lastTopKey = topKey;
 
+  const lastEntry = view.log.length ? view.log[view.log.length - 1] : null;
+  const countsKey = view.players.map((p) => p.cardCount).join(',');
+  const eventKey = `${view.round}:${lastEntry ? `${lastEntry.type}:${lastEntry.playerId || ''}:${lastEntry.card || ''}:${lastEntry.targetId || ''}` : 'init'}:${view.discardCount}:${view.drawCount}:${countsKey}:${view.turn || ''}:${(view.unoPending || []).join(',')}`;
+  if (lastEventKey !== null && eventKey !== lastEventKey && lastEntry) {
+    const soundEntry = lastEntry.type === 'roundEnd' && view.log.length >= 2
+      ? view.log[view.log.length - 2]
+      : lastEntry;
+    if (soundEntry.type === 'play') {
+      const val = isWild(soundEntry.card) ? soundEntry.card : soundEntry.card.slice(1);
+      playCardPlaySound({ special: isWild(soundEntry.card) || val === 'X' || val === 'V' || val === '+2' });
+    } else if (soundEntry.type === 'draw') {
+      playCardDrawSound(1);
+    } else if (soundEntry.type === 'uno') {
+      playUnoCallSound();
+    } else if (soundEntry.type === 'unoPenalty') {
+      playCardDrawSound(3);
+    } else if (soundEntry.type === 'pass') {
+      playPassSound();
+    }
+  }
+  lastEventKey = eventKey;
+
   const topColorKey = colorKeyOf(view.top);
   const canDraw = myTurn && moves.canDraw;
   const drawDisabled = !canDraw;
@@ -252,6 +277,7 @@ export function render(ctx) {
   if (drawBtn) {
     drawBtn.addEventListener('click', () => {
       if (!canDraw) return;
+      unlockAudio();
       ctx.dispatchAction({ type: 'draw' });
     });
   }
@@ -331,6 +357,7 @@ export function render(ctx) {
 }
 
 function onHandCardClick(ctx, button, moves, playSet, myTurn) {
+  unlockAudio();
   const { view } = ctx;
   if (!view || view.phase !== 'playing') return;
   if (!myTurn) {

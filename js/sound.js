@@ -1,0 +1,324 @@
+const MUTE_KEY = 'seven-sekop:muted';
+const LEGACY_LUDO_MUTE_KEY = 'seven-sekop:ludo-muted';
+
+let audioCtx = null;
+let noiseBuffer = null;
+
+export function isMuted() {
+  try {
+    if (typeof localStorage === 'undefined') return false;
+    const val = localStorage.getItem(MUTE_KEY);
+    if (val !== null) return val === '1';
+    return localStorage.getItem(LEGACY_LUDO_MUTE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setMuted(muted) {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(MUTE_KEY, muted ? '1' : '0');
+      localStorage.setItem(LEGACY_LUDO_MUTE_KEY, muted ? '1' : '0');
+    }
+  } catch (e) {
+    void e;
+  }
+}
+
+export function toggleMuted() {
+  const next = !isMuted();
+  setMuted(next);
+  if (!next) unlockAudio();
+  return next;
+}
+
+export function getAudioContext() {
+  if (typeof window === 'undefined' || isMuted()) return null;
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return null;
+  try {
+    if (!audioCtx) audioCtx = new Ctx();
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    return audioCtx;
+  } catch {
+    return null;
+  }
+}
+
+export function unlockAudio() {
+  return getAudioContext();
+}
+
+function getNoiseBuffer(ctx) {
+  if (noiseBuffer && noiseBuffer.sampleRate === ctx.sampleRate) return noiseBuffer;
+  const len = Math.floor(ctx.sampleRate * 0.12);
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+  noiseBuffer = buf;
+  return buf;
+}
+
+export function playCardPlaySound({ special = false } = {}) {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = getNoiseBuffer(ctx);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1750, now);
+    filter.frequency.exponentialRampToValueAtTime(850, now + 0.055);
+    filter.Q.setValueAtTime(1.8, now);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.22, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+    src.connect(filter);
+    filter.connect(ng);
+    ng.connect(ctx.destination);
+    src.start(now);
+    src.stop(now + 0.065);
+
+    const thump = ctx.createOscillator();
+    thump.type = 'triangle';
+    thump.frequency.setValueAtTime(210, now);
+    thump.frequency.exponentialRampToValueAtTime(85, now + 0.045);
+    const tg = ctx.createGain();
+    tg.gain.setValueAtTime(0.16, now);
+    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+    thump.connect(tg);
+    tg.connect(ctx.destination);
+    thump.start(now);
+    thump.stop(now + 0.055);
+
+    if (special) {
+      const ping = ctx.createOscillator();
+      ping.type = 'sine';
+      ping.frequency.setValueAtTime(660, now + 0.02);
+      ping.frequency.exponentialRampToValueAtTime(880, now + 0.14);
+      const pg = ctx.createGain();
+      pg.gain.setValueAtTime(0.09, now + 0.02);
+      pg.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      ping.connect(pg);
+      pg.connect(ctx.destination);
+      ping.start(now + 0.02);
+      ping.stop(now + 0.17);
+    }
+  } catch (e) {
+    void e;
+  }
+}
+
+export function playCardDrawSound(count = 1) {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  try {
+    const n = Math.min(Math.max(1, count), 3);
+    const buf = getNoiseBuffer(ctx);
+    const now = ctx.currentTime;
+    for (let i = 0; i < n; i++) {
+      const t = now + i * 0.07;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(950, t);
+      filter.frequency.exponentialRampToValueAtTime(2500, t + 0.075);
+      filter.Q.setValueAtTime(1.5, t);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.03, t);
+      gain.gain.linearRampToValueAtTime(0.19, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.085);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(t);
+      src.stop(t + 0.09);
+    }
+  } catch (e) {
+    void e;
+  }
+}
+
+export function playCardDiscardSound() {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = getNoiseBuffer(ctx);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(900, now);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.16, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+    src.connect(filter);
+    filter.connect(ng);
+    ng.connect(ctx.destination);
+    src.start(now);
+    src.stop(now + 0.065);
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(150, now);
+    osc.frequency.exponentialRampToValueAtTime(70, now + 0.055);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.13, now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+    osc.connect(og);
+    og.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.065);
+  } catch (e) {
+    void e;
+  }
+}
+
+export function playPassSound() {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(280, now);
+    osc.frequency.exponentialRampToValueAtTime(200, now + 0.045);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.055);
+  } catch (e) {
+    void e;
+  }
+}
+
+export function playUnoCallSound() {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    [783.99, 1046.5].forEach((freq, i) => {
+      const t = now + i * 0.075;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.13, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.17);
+    });
+  } catch (e) {
+    void e;
+  }
+}
+
+export function playDiceRollSound() {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const offsets = [0, 0.065, 0.135, 0.215, 0.3, 0.395, 0.495];
+    const buf = getNoiseBuffer(ctx);
+    offsets.forEach((dt, idx) => {
+      const t = now + dt;
+      const isFinal = idx === offsets.length - 1;
+
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(isFinal ? 950 : 1200 + (idx % 3) * 320, t);
+      filter.Q.setValueAtTime(2.6, t);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(isFinal ? 0.24 : 0.14, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + (isFinal ? 0.07 : 0.045));
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(t);
+      src.stop(t + 0.075);
+
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(isFinal ? 260 : 340 + (idx % 4) * 55, t);
+      osc.frequency.exponentialRampToValueAtTime(110, t + 0.04);
+      const og = ctx.createGain();
+      og.gain.setValueAtTime(isFinal ? 0.18 : 0.09, t);
+      og.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
+      osc.connect(og);
+      og.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.05);
+    });
+  } catch (e) {
+    void e;
+  }
+}
+
+export function playStepSound(stepIndex, isHome) {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    const base = 360 + Math.min(stepIndex, 6) * 28;
+    osc.frequency.setValueAtTime(base, now);
+    osc.frequency.exponentialRampToValueAtTime(base * 0.58, now + 0.055);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.065);
+
+    if (isHome) {
+      [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+        const t = now + 0.04 + i * 0.065;
+        const o = ctx.createOscillator();
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(freq, t);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.12, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+        o.connect(g);
+        g.connect(ctx.destination);
+        o.start(t);
+        o.stop(t + 0.19);
+      });
+    }
+  } catch (e) {
+    void e;
+  }
+}
+
+export function playCaptureSound() {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(320, now);
+    osc.frequency.exponentialRampToValueAtTime(95, now + 0.14);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.16);
+  } catch (e) {
+    void e;
+  }
+}

@@ -16,6 +16,7 @@ import {
   ludoViewForPlayer,
 } from '../ludo-rules.js';
 import { chooseLudoBotAction } from '../ludo-bot.js';
+import { playDiceRollSound, playStepSound, playCaptureSound, unlockAudio } from '../sound.js';
 
 export const meta = {
   id: 'ludo',
@@ -28,7 +29,6 @@ export const meta = {
 
 const BOARD_SIZE = 15;
 const COLOR_ORDER = ['R', 'G', 'Y', 'B'];
-const MUTE_KEY = 'seven-sekop:ludo-muted';
 const STEP_MS = 145;
 const ROLL_MS = 580;
 
@@ -53,150 +53,7 @@ const viewState = {
   moveTimers: [],
   animatingMove: false,
   animatingRoll: false,
-  audioCtx: null,
-  noiseBuffer: null,
 };
-
-function isMuted() {
-  try {
-    return typeof localStorage !== 'undefined' && localStorage.getItem(MUTE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function setMuted(muted) {
-  try {
-    if (typeof localStorage !== 'undefined') localStorage.setItem(MUTE_KEY, muted ? '1' : '0');
-  } catch (e) {
-    void e;
-  }
-}
-
-function getAudioCtx() {
-  if (typeof window === 'undefined' || isMuted()) return null;
-  const Ctx = window.AudioContext || window.webkitAudioContext;
-  if (!Ctx) return null;
-  try {
-    if (!viewState.audioCtx) viewState.audioCtx = new Ctx();
-    if (viewState.audioCtx.state === 'suspended') viewState.audioCtx.resume().catch(() => {});
-    return viewState.audioCtx;
-  } catch {
-    return null;
-  }
-}
-
-function getNoiseBuffer(ctx) {
-  if (viewState.noiseBuffer && viewState.noiseBuffer.sampleRate === ctx.sampleRate) return viewState.noiseBuffer;
-  const len = Math.floor(ctx.sampleRate * 0.08);
-  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-  const data = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
-  viewState.noiseBuffer = buf;
-  return buf;
-}
-
-function playDiceRollSound() {
-  const ctx = getAudioCtx();
-  if (!ctx) return;
-  try {
-    const now = ctx.currentTime;
-    const offsets = [0, 0.065, 0.135, 0.215, 0.3, 0.395, 0.495];
-    const noiseBuf = getNoiseBuffer(ctx);
-    offsets.forEach((dt, idx) => {
-      const t = now + dt;
-      const isFinal = idx === offsets.length - 1;
-
-      const src = ctx.createBufferSource();
-      src.buffer = noiseBuf;
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(isFinal ? 950 : 1200 + (idx % 3) * 320, t);
-      filter.Q.setValueAtTime(2.6, t);
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(isFinal ? 0.24 : 0.14, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + (isFinal ? 0.07 : 0.045));
-      src.connect(filter);
-      filter.connect(gain);
-      gain.connect(ctx.destination);
-      src.start(t);
-      src.stop(t + 0.075);
-
-      const osc = ctx.createOscillator();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(isFinal ? 260 : 340 + (idx % 4) * 55, t);
-      osc.frequency.exponentialRampToValueAtTime(110, t + 0.04);
-      const og = ctx.createGain();
-      og.gain.setValueAtTime(isFinal ? 0.18 : 0.09, t);
-      og.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
-      osc.connect(og);
-      og.connect(ctx.destination);
-      osc.start(t);
-      osc.stop(t + 0.05);
-    });
-  } catch (e) {
-    void e;
-  }
-}
-
-function playStepSound(stepIndex, isHome) {
-  const ctx = getAudioCtx();
-  if (!ctx) return;
-  try {
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    osc.type = 'sine';
-    const base = 360 + Math.min(stepIndex, 6) * 28;
-    osc.frequency.setValueAtTime(base, now);
-    osc.frequency.exponentialRampToValueAtTime(base * 0.58, now + 0.055);
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.14, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.065);
-
-    if (isHome) {
-      [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
-        const t = now + 0.04 + i * 0.065;
-        const o = ctx.createOscillator();
-        o.type = 'triangle';
-        o.frequency.setValueAtTime(freq, t);
-        const g = ctx.createGain();
-        g.gain.setValueAtTime(0.12, t);
-        g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
-        o.connect(g);
-        g.connect(ctx.destination);
-        o.start(t);
-        o.stop(t + 0.19);
-      });
-    }
-  } catch (e) {
-    void e;
-  }
-}
-
-function playCaptureSound() {
-  const ctx = getAudioCtx();
-  if (!ctx) return;
-  try {
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(320, now);
-    osc.frequency.exponentialRampToValueAtTime(95, now + 0.14);
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.14, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.16);
-  } catch (e) {
-    void e;
-  }
-}
 
 function clearRollTimers() {
   clearInterval(viewState.rollTimer);
@@ -539,7 +396,6 @@ function dicePanelHtml(view, myTurn, ctx, isRolling = false) {
   const streak = view.sixStreak > 0
     ? `<span class="chip ludo-streak ${view.sixStreak >= 2 ? 'danger' : ''}">6 beruntun ${view.sixStreak}/3</span>`
     : '';
-  const muted = isMuted();
   return `<div class="ludo-side">
     <button type="button" id="ludo-roll" class="ludo-roll" ${canRoll ? '' : 'disabled'}>
       ${dieFaceHtml(die, isRolling ? 'rolling' : '')}
@@ -551,9 +407,6 @@ function dicePanelHtml(view, myTurn, ctx, isRolling = false) {
       <span><i class="ludo-legend-dot ludo-legend-safe"></i>Petak aman</span>
       <span><i class="ludo-legend-dot ludo-legend-star"></i>Bintang</span>
     </div>
-    <button type="button" id="ludo-sound-toggle" class="ludo-sound-btn" aria-pressed="${muted ? 'true' : 'false'}">
-      ${muted ? '🔇 Suara Mati' : '🔊 Suara Aktif'}
-    </button>
   </div>`;
 }
 
@@ -603,18 +456,8 @@ function bindSideListeners(ctx, view, myTurn) {
   if (rollBtn) {
     rollBtn.addEventListener('click', () => {
       if (!myTurn || view.dice !== null || view.phase !== 'playing') return;
-      getAudioCtx();
+      unlockAudio();
       ctx.dispatchAction({ type: 'roll' });
-    });
-  }
-  const soundBtn = ctx.$('ludo-sound-toggle');
-  if (soundBtn) {
-    soundBtn.addEventListener('click', () => {
-      const next = !isMuted();
-      setMuted(next);
-      if (!next) getAudioCtx();
-      soundBtn.textContent = next ? '🔇 Suara Mati' : '🔊 Suara Aktif';
-      soundBtn.setAttribute('aria-pressed', next ? 'true' : 'false');
     });
   }
 }

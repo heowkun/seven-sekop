@@ -14,6 +14,7 @@ import {
   viewForPlayer as rulesViewForPlayer,
 } from '../rules.js';
 import { chooseBotAction } from '../bot.js';
+import { playCardPlaySound, playCardDiscardSound, playPassSound, unlockAudio } from '../sound.js';
 
 export const meta = {
   id: 'seven-sekop',
@@ -25,10 +26,12 @@ export const meta = {
 };
 
 let lastPlayKey = null;
+let lastEventKey = null;
 let handRound = null;
 
 export function resetViewState() {
   lastPlayKey = null;
+  lastEventKey = null;
   handRound = null;
 }
 
@@ -253,6 +256,21 @@ export function render(ctx) {
   const playKey = lastPlay ? `${view.round}:${lastPlay.playerId}:${lastPlay.card}` : null;
   const justPlayedCard = playKey && playKey !== lastPlayKey ? lastPlay.card : null;
   lastPlayKey = playKey;
+
+  const lastEntry = view.log.length ? view.log[view.log.length - 1] : null;
+  const eventKey = lastEntry
+    ? `${view.round}:${view.log.length}:${lastEntry.type}:${lastEntry.playerId || ''}:${lastEntry.card || ''}`
+    : `${view.round}:0`;
+  if (lastEventKey !== null && eventKey !== lastEventKey && lastEntry) {
+    const soundEntry = lastEntry.type === 'roundEnd' && view.log.length >= 2
+      ? view.log[view.log.length - 2]
+      : lastEntry;
+    if (soundEntry.type === 'play') playCardPlaySound({ special: cardRank(soundEntry.card) === 14 });
+    else if (soundEntry.type === 'discard') playCardDiscardSound();
+    else if (soundEntry.type === 'pass') playPassSound();
+  }
+  lastEventKey = eventKey;
+
   renderTable($('table-rows'), view, justPlayedCard);
 
   const myTurn = view.phase === 'playing' && view.turn === view.myId;
@@ -326,6 +344,7 @@ export function render(ctx) {
 }
 
 function onHandCardClick(ctx, card, playMap, discardSet, discardMode, button) {
+  unlockAudio();
   const { view } = ctx;
   if (!view || view.phase !== 'playing') return;
   if (view.turn !== view.myId) {
