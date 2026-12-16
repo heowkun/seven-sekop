@@ -50,6 +50,7 @@ const app = {
   modalDismissible: true,
   modalKind: null,
   onModalClose: null,
+  celebrateCanvas: null,
 };
 
 function escapeHtml(value) {
@@ -245,6 +246,10 @@ function resetRoomState() {
   app.handRound = null;
   app.actionPending = false;
   app.resultsShownKey = null;
+  if (app.celebrateCanvas) {
+    app.celebrateCanvas.remove();
+    app.celebrateCanvas = null;
+  }
 }
 
 function leaveRoom() {
@@ -919,14 +924,14 @@ function renderLobby() {
 }
 
 function nextLowRank(row, aceMode) {
-  if (!row.opened || row.lowClosed) return null;
+  if (!row.opened || row.closed || row.lowClosed) return null;
   if (row.low > 2) return row.low - 1;
   if (row.low === 2) return aceMode === null || aceMode === 'low' ? 14 : null;
   return null;
 }
 
 function nextHighRank(row, aceMode) {
-  if (!row.opened || row.highClosed) return null;
+  if (!row.opened || row.closed || row.highClosed) return null;
   if (row.high < 13) return row.high + 1;
   if (row.high === 13) return aceMode === null || aceMode === 'high' ? 14 : null;
   return null;
@@ -977,12 +982,13 @@ function renderTable(view, justPlayedCard = null) {
       })
       .join('');
     let status = 'Terbuka';
-    if (lowNext === null && highNext === null) status = 'Lengkap';
+    if (row.closed) status = 'Tertutup';
+    else if (lowNext === null && highNext === null) status = 'Lengkap';
     else if (row.highClosed) status = 'Atas tutup';
     else if (row.lowClosed) status = 'Bawah tutup';
     container.insertAdjacentHTML(
       'beforeend',
-      `<div class="suit-row ${rowPlayed ? 'played' : ''}" data-suit="${suit}">
+      `<div class="suit-row ${rowPlayed ? 'played' : ''} ${row.closed ? 'closed' : ''}" data-suit="${suit}">
         ${suitHead('', 'data-status')}
         <div class="suit-row-cards">${cardsHtml}</div>
       </div>`
@@ -1229,9 +1235,9 @@ function rulesListHtml() {
     <li>52 kartu dibagi rata ke 2–4 pemain. Pemegang <strong>7♠</strong> otomatis membuka meja.</li>
     <li>Sambungkan kartu ke deret meja: <strong>6→5→4→3→2</strong> atau <strong>8→9→10→J→Q→K→A</strong>, atau buka suit baru dengan <strong>7</strong>.</li>
     <li><strong>Wajib main kalau bisa.</strong> Kartu 7 selalu dikeluarkan lebih dulu sebelum membuang kartu mati.</li>
-    <li>Kalau tidak ada kartu yang bisa dimainkan, buang 1 kartu tertutup sebagai kartu mati. <strong>Kartu 6 dan 8 tidak boleh</strong> dibuang mati.</li>
+    <li>Kalau tidak ada kartu yang bisa dimainkan, buang 1 kartu tertutup sebagai kartu mati. <strong>Kartu 6 dan 8 tidak boleh</strong> dibuang mati, kecuali suitnya sudah ditutup oleh As.</li>
     <li>Kartu mati tertutup untuk semua pemain, termasuk pemiliknya, dan baru dibuka di akhir putaran.</li>
-    <li>Nilai mati: 2–10 = angka, J = 11, Q = 12, K = 13. <strong>As</strong> setelah K = 15, setelah 2 = 1. As pertama yang dimainkan mengunci posisi semua As berikutnya sampai kartu habis; deret di sisi tersebut tertutup.</li>
+    <li>Nilai mati: 2–10 = angka, J = 11, Q = 12, K = 13. <strong>As</strong> setelah K = 15, setelah 2 = 1. As pertama yang dimainkan menutup <strong>seluruh suit itu</strong>: semua kartu suit tersebut yang belum ada di meja menjadi mati, dan semua As berikutnya mengikuti sisi yang sama.</li>
     <li>Tiap putaran, nilai kartu mati ditambahkan ke total skor. Pemain yang totalnya mencapai target dinyatakan <strong>terbakar</strong> dan kalah; total terendah menang.</li>
   </ul>`;
 }
@@ -1338,6 +1344,143 @@ function openResultsModal() {
   });
 }
 
+function celebrate({ big = false } = {}) {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (app.celebrateCanvas) {
+    app.celebrateCanvas.remove();
+    app.celebrateCanvas = null;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.className = 'celebrate-canvas';
+  canvas.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(canvas);
+  app.celebrateCanvas = canvas;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    canvas.remove();
+    app.celebrateCanvas = null;
+    return;
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  const colors = ['#f6d996', '#e8c574', '#fff4d0', '#ffe9a8', '#9be7c4', '#8ec9ff', '#ff9db0'];
+
+  const cx = w / 2;
+  const cy = h * 0.4;
+  const stars = [];
+  const starCount = big ? 96 : 50;
+  for (let i = 0; i < starCount; i++) {
+    const angle = rand(0, Math.PI * 2);
+    const speed = rand(big ? 210 : 140, big ? 640 : 430);
+    stars.push({
+      x: cx + rand(-24, 24),
+      y: cy + rand(-18, 18),
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed * 0.72 - rand(40, 160),
+      size: rand(big ? 7 : 5, big ? 15 : 11),
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-6, 6),
+      color: pick(colors),
+      delay: rand(0, big ? 0.3 : 0.18),
+    });
+  }
+  const confetti = [];
+  const confettiCount = big ? 150 : 70;
+  for (let i = 0; i < confettiCount; i++) {
+    confetti.push({
+      x: rand(0, w),
+      y: rand(-h * 0.6, -10),
+      vx: rand(-35, 35),
+      vy: rand(big ? 95 : 75, big ? 230 : 175),
+      w: rand(5, 10),
+      h: rand(8, 15),
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-5, 5),
+      sway: rand(0.7, 1.8),
+      phase: rand(0, Math.PI * 2),
+      color: pick(colors),
+    });
+  }
+
+  function starPath(x, y, r, rot) {
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const radius = i % 2 === 0 ? r : r * 0.42;
+      const a = rot + (i * Math.PI) / 5 - Math.PI / 2;
+      const px = x + Math.cos(a) * radius;
+      const py = y + Math.sin(a) * radius;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  const duration = big ? 3200 : 2100;
+  const start = performance.now();
+  let last = start;
+
+  function frame(now) {
+    if (!canvas.isConnected) return;
+    const dt = Math.min((now - last) / 1000, 0.05);
+    last = now;
+    const t = (now - start) / 1000;
+    const fade = Math.max(0, 1 - t / (duration / 1000));
+    ctx.clearRect(0, 0, w, h);
+
+    ctx.globalCompositeOperation = 'lighter';
+    for (const s of stars) {
+      if (t < s.delay) continue;
+      s.vy += 380 * dt;
+      s.vx *= 0.992;
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.rot += s.spin * dt;
+      ctx.globalAlpha = Math.min(1, fade * 1.6);
+      ctx.fillStyle = s.color;
+      starPath(s.x, s.y, s.size * (0.55 + 0.45 * fade), s.rot);
+    }
+
+    ctx.globalCompositeOperation = 'source-over';
+    for (const c of confetti) {
+      c.vy += 55 * dt;
+      c.phase += c.sway * dt * 4;
+      c.x += (c.vx + Math.sin(c.phase) * 42) * dt;
+      c.y += c.vy * dt;
+      c.rot += c.spin * dt;
+      if (c.y > h + 30) {
+        c.y = -20;
+        c.x = rand(0, w);
+        c.phase = rand(0, Math.PI * 2);
+      }
+      ctx.globalAlpha = Math.min(1, fade * 1.9);
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.rotate(c.rot);
+      ctx.fillStyle = c.color;
+      ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h);
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+
+    if (now - start < duration) {
+      requestAnimationFrame(frame);
+    } else {
+      if (app.celebrateCanvas === canvas) app.celebrateCanvas = null;
+      canvas.remove();
+    }
+  }
+  requestAnimationFrame(frame);
+}
+
 function maybeShowResults() {
   const view = app.view;
   if (!view) return;
@@ -1350,6 +1493,7 @@ function maybeShowResults() {
   const key = `${view.round}:${view.phase}:${view.lastRound.round}`;
   if (app.resultsShownKey === key) return;
   app.resultsShownKey = key;
+  celebrate({ big: view.phase === 'gameEnd' });
   openResultsModal();
 }
 
