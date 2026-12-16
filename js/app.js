@@ -13,10 +13,13 @@ import {
   legalMoves,
   viewForPlayer,
 } from './rules.js';
+import { chooseBotAction } from './bot.js';
 
 const PREFIX = 'sevenskop-v1-';
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const NAME_KEY = 'seven-sekop:name';
+const BOT_NAMES = ['Bot Andi', 'Bot Sari', 'Bot Budi', 'Bot Rina', 'Bot Joko', 'Bot Dewi'];
+const BOT_DELAY_MS = 850;
 
 const $ = (id) => document.getElementById(id);
 
@@ -39,6 +42,7 @@ const app = {
   hostConnected: new Map(),
   guestConn: null,
   guestAttempt: null,
+  botTimer: null,
   resultsShownKey: null,
   modalDismissible: true,
   modalKind: null,
@@ -215,6 +219,10 @@ function cleanupConnection() {
 }
 
 function resetRoomState() {
+  if (app.botTimer) {
+    clearTimeout(app.botTimer);
+    app.botTimer = null;
+  }
   cleanupConnection();
   hideNetOverlay();
   app.role = null;
@@ -395,7 +403,8 @@ function buildLobby() {
     players: app.hostPlayers.map((p) => ({
       id: p.id,
       name: p.name,
-      isHost: p.isHost,
+      isHost: !!p.isHost,
+      isBot: !!p.isBot,
       connected: app.hostConnected.get(p.id) !== false,
     })),
   };
@@ -409,6 +418,58 @@ function broadcastLobby() {
     sendTo(conn, { type: 'lobby', lobby });
   }
   renderLobby();
+}
+
+function nextPlayerId() {
+  let seq = 2;
+  while (app.hostPlayers.some((p) => p.id === 'p' + seq)) seq++;
+  return 'p' + seq;
+}
+
+function addBots(count = 1) {
+  if (app.role !== 'host' || app.hostState) return;
+  let added = 0;
+  while (added < count && app.hostPlayers.length < 4) {
+    const id = nextPlayerId();
+    const used = new Set(app.hostPlayers.map((p) => p.name));
+    const name = BOT_NAMES.find((n) => !used.has(n)) || 'Bot ' + id.slice(1);
+    app.hostPlayers.push({ id, name, isHost: false, isBot: true, token: null });
+    app.hostConnected.set(id, true);
+    added++;
+  }
+  if (added > 0) broadcastLobby();
+}
+
+function removeBot(playerId) {
+  if (app.role !== 'host' || app.hostState) return;
+  const bot = app.hostPlayers.find((p) => p.id === playerId && p.isBot);
+  if (!bot) return;
+  app.hostPlayers = app.hostPlayers.filter((p) => p.id !== playerId);
+  app.hostConnected.delete(playerId);
+  broadcastLobby();
+}
+
+function isBotId(playerId) {
+  return !!(app.hostPlayers.find((p) => p.id === playerId && p.isBot) || (app.hostState && app.hostState.players.find((p) => p.id === playerId && p.isBot)));
+}
+
+function scheduleBotTurn() {
+  if (app.botTimer) {
+    clearTimeout(app.botTimer);
+    app.botTimer = null;
+  }
+  if (app.role !== 'host' || !app.hostState) return;
+  const state = app.hostState;
+  if (state.phase !== 'playing' || !state.turn || !isBotId(state.turn)) return;
+  const botId = state.turn;
+  app.botTimer = setTimeout(() => {
+    app.botTimer = null;
+    if (app.role !== 'host' || app.hostState !== state) return;
+    if (state.phase !== 'playing' || state.turn !== botId) return;
+    const action = chooseBotAction(state, botId);
+    if (!action) return;
+    handleAction(botId, action);
+  }, BOT_DELAY_MS);
 }
 
 function broadcastState() {
@@ -506,11 +567,9 @@ function handleJoin(conn, rawName, rawToken) {
     }, 500);
     return;
   }
-  let seq = 2;
-  while (app.hostPlayers.some((p) => p.id === 'p' + seq)) seq++;
-  const id = 'p' + seq;
+  const id = nextPlayerId();
   const token = rawToken ? String(rawToken) : 't' + randomId(20);
-  app.hostPlayers.push({ id, name, isHost: false, token });
+  app.hostPlayers.push({ id, name, isHost: false, isBot: false, token });
   app.hostTokens.set(token, id);
   app.hostConns.set(id, conn);
   app.hostConnected.set(id, true);
@@ -573,6 +632,7 @@ function handleAction(playerId, action) {
   }
   broadcastState();
   if (action.type === 'nextRound' || action.type === 'reset') maybeShowResults();
+  scheduleBotTurn();
 }
 
 function dispatchAction(action) {
@@ -760,7 +820,7 @@ function hostStartGame() {
   }
   const target = clampTarget(app.target);
   app.target = target;
-  const players = app.hostPlayers.map((p) => ({ id: p.id, name: p.name }));
+  const players = app.hostPlayers.map((p) => ({ id: p.id, name: p.name, isBot: !!p.isBot }));
   try {
     app.hostState = createMatch(players, target);
   } catch (err) {
@@ -769,6 +829,7 @@ function hostStartGame() {
   }
   app.resultsShownKey = null;
   broadcastState();
+  scheduleBotTurn();
 }
 
 function clampTarget(value) {
@@ -788,6 +849,7 @@ function renderLobby() {
   $('lobby-link-text').textContent = link;
   $('btn-share-wa').href = 'https://wa.me/?text=' + encodeURIComponent(`Ayo main Seven Sekop! Gabung ke kamarku lewat link ini: ${link}`);
 
+  const isHost = app.role === 'host';
   const total = lobby.players.length;
   $('lobby-count').textContent = `${total}/4`;
   const container = $('lobby-players');
@@ -795,8 +857,13 @@ function renderLobby() {
   lobby.players.forEach((p, index) => {
     const tags = [];
     if (p.isHost) tags.push('<span class="tag-host">Host</span>');
+    if (p.isBot) tags.push('<span class="tag-bot">Bot</span>');
     if (p.id === app.myId) tags.push('<span class="tag-you">Kamu</span>');
-    const status = p.connected ? (p.isHost ? 'Host kamar' : 'Siap bermain') : 'Terputus';
+    let status = 'Siap bermain';
+    if (!p.connected) status = 'Terputus';
+    else if (p.isHost) status = 'Host kamar';
+    else if (p.isBot) status = 'Bot otomatis';
+    const removeBtn = isHost && p.isBot ? `<button type="button" class="bot-remove" data-remove-bot="${p.id}">Hapus</button>` : '';
     container.insertAdjacentHTML(
       'beforeend',
       `<div class="lobby-player ${p.connected ? '' : 'offline'}">
@@ -805,14 +872,18 @@ function renderLobby() {
           <span class="lobby-player-name">${escapeHtml(p.name)}${tags.join('')}</span>
           <span class="lobby-player-role">${status}</span>
         </div>
+        ${removeBtn}
       </div>`
     );
   });
   for (let i = total; i < 4; i++) {
-    container.insertAdjacentHTML('beforeend', '<div class="lobby-player empty">+ Menunggu pemain...</div>');
+    if (isHost) {
+      container.insertAdjacentHTML('beforeend', '<button type="button" class="lobby-player empty add-bot-slot" data-add-bot="1">+ Tambah Bot</button>');
+    } else {
+      container.insertAdjacentHTML('beforeend', '<div class="lobby-player empty">+ Menunggu pemain...</div>');
+    }
   }
 
-  const isHost = app.role === 'host';
   const targetInput = $('lobby-target');
   targetInput.disabled = !isHost;
   if (document.activeElement !== targetInput) targetInput.value = lobby.target;
@@ -822,15 +893,21 @@ function renderLobby() {
   });
 
   const startBtn = $('btn-start');
+  const fillBtn = $('btn-fill-bots');
   const statusEl = $('lobby-status');
+  const missing = 4 - total;
   if (isHost) {
     startBtn.classList.remove('hidden');
     startBtn.disabled = total < 2;
-    if (total < 2) statusEl.textContent = 'Butuh minimal 2 pemain. Bagikan link undangan ke temanmu.';
-    else if (total < 4) statusEl.textContent = `${total} pemain siap. Kamu bisa mulai sekarang atau tunggu sampai 4 pemain.`;
+    fillBtn.classList.toggle('hidden', missing <= 0);
+    fillBtn.disabled = missing <= 0;
+    fillBtn.textContent = `Isi ${missing} Bot`;
+    if (total < 2) statusEl.textContent = 'Butuh minimal 2 pemain. Tambah bot atau bagikan link undangan ke temanmu.';
+    else if (total < 4) statusEl.textContent = `${total} pemain siap. Kamu bisa mulai sekarang, tambah bot, atau tunggu teman bergabung.`;
     else statusEl.textContent = 'Kamar penuh (4 pemain). Siap dimulai!';
   } else {
     startBtn.classList.add('hidden');
+    fillBtn.classList.add('hidden');
     statusEl.textContent = `Menunggu host memulai permainan... (${total}/4 pemain)`;
   }
 }
@@ -908,7 +985,8 @@ function renderTable(view) {
 
 function opponentHtml(player, seatIndex, isTurn) {
   const tags = [];
-  if (seatIndex === 0) tags.push('<span class="tag-host">Host</span>');
+  if (player.isBot) tags.push('<span class="tag-bot">Bot</span>');
+  else if (seatIndex === 0) tags.push('<span class="tag-host">Host</span>');
   return `<div class="opponent ${isTurn ? 'turn' : ''} ${player.connected === false ? 'offline' : ''}">
     <span class="${avatarClass(seatIndex)}">${escapeHtml(initialOf(player.name))}</span>
     <div class="opp-info">
@@ -1192,7 +1270,7 @@ function openResultsModal() {
       return `<div class="result-row ${p.id === view.myId ? 'me' : ''} ${burned ? 'burned' : ''}">
         <div class="result-player">
           <span class="${avatarClass(players.findIndex((x) => x.id === p.id))}">${escapeHtml(initialOf(p.name))}</span>
-          <div class="result-name">${escapeHtml(p.name)}${p.id === view.myId ? ' <span class="tag-you">Kamu</span>' : ''}<div class="result-tags">${tags.join('')}</div></div>
+          <div class="result-name">${escapeHtml(p.name)}${p.isBot ? ' <span class="tag-bot">Bot</span>' : ''}${p.id === view.myId ? ' <span class="tag-you">Kamu</span>' : ''}<div class="result-tags">${tags.join('')}</div></div>
         </div>
         <div class="result-dead">${deadHtml}</div>
         <div class="result-points">
@@ -1390,6 +1468,17 @@ function bindEvents() {
   });
 
   $('btn-start').addEventListener('click', hostStartGame);
+  $('btn-fill-bots').addEventListener('click', () => addBots(4 - app.hostPlayers.length));
+  $('lobby-players').addEventListener('click', (event) => {
+    if (app.role !== 'host') return;
+    const addBtn = event.target.closest('[data-add-bot]');
+    if (addBtn) {
+      addBots(1);
+      return;
+    }
+    const removeBtn = event.target.closest('[data-remove-bot]');
+    if (removeBtn) removeBot(removeBtn.dataset.removeBot);
+  });
   $('btn-lobby-leave').addEventListener('click', openLeaveConfirm);
   $('btn-leave').addEventListener('click', openLeaveConfirm);
   $('btn-history').addEventListener('click', openHistoryModal);
