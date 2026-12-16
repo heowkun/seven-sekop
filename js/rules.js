@@ -58,7 +58,7 @@ export function cardPoints(card, aceMode) {
 function emptyTable() {
   const table = {};
   for (const suit of SUITS) {
-    table[suit] = { opened: false, low: 7, high: 7, lowClosed: false, highClosed: false };
+    table[suit] = { opened: false, low: 7, high: 7, lowClosed: false, highClosed: false, closed: false };
   }
   return table;
 }
@@ -152,6 +152,7 @@ export function playOptionsForCard(state, card, aceSide = null) {
   const suit = cardSuit(card);
   const rank = cardRank(card);
   const row = state.table[suit];
+  if (row.closed) return [];
   if (rank === 7) {
     return row.opened ? [] : [null];
   }
@@ -187,7 +188,9 @@ export function legalMoves(state, playerId) {
   if (plays.length > 0) return { plays, discards: [], canPass: false };
   const discards = hand.filter((card) => {
     const rank = cardRank(card);
-    return rank !== 6 && rank !== 8;
+    if (rank !== 6 && rank !== 8) return true;
+    const row = state.table[cardSuit(card)];
+    return !!(row && row.closed);
   });
   return { plays: [], discards, canPass: discards.length === 0 };
 }
@@ -218,6 +221,7 @@ export function playCard(state, playerId, card, aceSide = null) {
       row.low = 1;
       row.lowClosed = true;
     }
+    row.closed = true;
     state.aceMode = side;
     extra.aceSide = side;
   } else if (rank === row.high + 1 && !row.highClosed) {
