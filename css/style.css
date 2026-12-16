@@ -614,6 +614,37 @@ input {
   background: rgba(5, 18, 13, 0.28);
 }
 
+.lobby-player.add-bot-slot {
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+}
+
+.lobby-player.add-bot-slot:hover {
+  border-color: var(--line-strong);
+  color: var(--gold-bright);
+  background: rgba(232, 197, 116, 0.06);
+}
+
+.bot-remove {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  border-radius: 8px;
+  padding: 4px 7px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.bot-remove:hover {
+  color: #ffd2d2;
+  border-color: rgba(255, 120, 120, 0.45);
+  background: rgba(120, 30, 30, 0.25);
+}
+
 .lobby-player.offline {
   opacity: 0.55;
 }
@@ -676,6 +707,20 @@ input {
   text-transform: uppercase;
   color: #1d1404;
   background: linear-gradient(135deg, #f2d18b, #cf9f45);
+  border-radius: 999px;
+  padding: 2px 6px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.tag-bot {
+  display: inline-block;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #06170f;
+  background: linear-gradient(135deg, #b6d6c6, #6ca88c);
   border-radius: 999px;
   padding: 2px 6px;
   margin-left: 6px;
@@ -768,6 +813,13 @@ input {
   margin: 0;
   flex: 1;
   min-width: 200px;
+}
+
+.lobby-footer-btns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 #screen-game.active {
@@ -1731,6 +1783,14 @@ input {
   }
 
   .lobby-actions .btn {
+    flex: 1;
+  }
+
+  .lobby-footer-btns {
+    width: 100%;
+  }
+
+  .lobby-footer-btns .btn {
     flex: 1;
   }
 }
