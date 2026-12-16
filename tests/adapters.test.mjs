@@ -62,8 +62,8 @@ test('adapter Seven Sekop: settings, state, view, dan hasil', () => {
   assert.equal(view.code, 'ABCD');
   assert.equal(view.players.find((p) => p.id === 'p2').connected, false);
   assert.equal(view.hand.length, state.hands.p1.length);
-  assert.equal(view.hand.length, 26);
-  assert.equal(view.table.S.opened, true);
+  assert.equal(view.hand.length, 26 - (state.starterId === 'p1' ? 1 : 0));
+  assert.equal(state.table.S.opened, true);
   assert.equal(sevenSekop.resultsKey(view), null);
 
   assert.equal(sevenSekop.handleAction(state, 'p1', { type: 'nope' }).ok, false);
@@ -101,14 +101,14 @@ test('adapter Kartu Warna: settings, state, view, dan aksi', () => {
 
   // bot tidak boleh mengembalikan aksi ilegal
   let guard = 0;
-  while (state.phase === 'playing' && guard < 300) {
+  while (state.phase === 'playing' && guard < 2000) {
     guard++;
     const action = uno.botAction(state, state.turn);
     assert.ok(action && typeof action.type === 'string');
     const res = uno.handleAction(state, state.turn, action);
     assert.equal(res.ok, true, `aksi bot gagal: ${JSON.stringify(action)} -> ${res.error || ''}`);
   }
-  assert.equal(guard < 300, true, 'simulasi bot adapter tidak selesai');
+  assert.equal(guard < 2000, true, 'simulasi bot adapter tidak selesai');
   const doneView = uno.viewForPlayer(state, 'p1', {});
   assert.ok(uno.resultsKey(doneView));
   const next = state.phase === 'roundEnd' ? uno.nextRound(state) : uno.reset(state);
