@@ -2387,6 +2387,650 @@ input {
   }
 }
 
+/* ===== Ludo ===== */
+#screen-game[data-game="ludo"] .table-rows {
+  display: block;
+  max-width: 760px;
+}
+
+#screen-game[data-game="ludo"] .table-zone {
+  padding: 2px 0;
+}
+
+#screen-game[data-game="ludo"] .hand {
+  max-height: none;
+  padding-top: 10px;
+}
+
+.ludo-stage {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 18px;
+  width: 100%;
+}
+
+.ludo-board-wrap {
+  flex: 0 1 470px;
+  width: min(100%, 470px);
+}
+
+.ludo-board {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 16px;
+  border: 2px solid rgba(232, 197, 116, 0.5);
+  background: radial-gradient(circle at 50% 50%, #153827, #08170f 78%);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  overflow: hidden;
+}
+
+.ludo-base-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.ludo-base {
+  position: absolute;
+  width: 40%;
+  height: 40%;
+  padding: 5%;
+  box-sizing: border-box;
+}
+
+.ludo-base-R {
+  left: 0;
+  top: 0;
+}
+
+.ludo-base-G {
+  left: 60%;
+  top: 0;
+}
+
+.ludo-base-Y {
+  left: 60%;
+  top: 60%;
+}
+
+.ludo-base-B {
+  left: 0;
+  top: 60%;
+}
+
+.ludo-base-inner {
+  width: 100%;
+  height: 100%;
+  border-radius: 14%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid rgba(255, 255, 255, 0.16);
+}
+
+.ludo-base-R .ludo-base-inner {
+  background: radial-gradient(circle, rgba(225, 75, 75, 0.32), rgba(80, 18, 18, 0.12) 70%);
+  border-color: rgba(240, 110, 110, 0.42);
+}
+
+.ludo-base-G .ludo-base-inner {
+  background: radial-gradient(circle, rgba(53, 185, 111, 0.3), rgba(12, 70, 38, 0.12) 70%);
+  border-color: rgba(90, 220, 145, 0.4);
+}
+
+.ludo-base-Y .ludo-base-inner {
+  background: radial-gradient(circle, rgba(240, 195, 60, 0.3), rgba(90, 68, 8, 0.12) 70%);
+  border-color: rgba(248, 215, 105, 0.42);
+}
+
+.ludo-base-B .ludo-base-inner {
+  background: radial-gradient(circle, rgba(77, 141, 240, 0.3), rgba(16, 44, 92, 0.12) 70%);
+  border-color: rgba(120, 170, 250, 0.42);
+}
+
+.ludo-base.unused {
+  opacity: 0.35;
+}
+
+.ludo-base-count {
+  font-size: clamp(10px, 1.5vw, 14px);
+  font-weight: 800;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.38);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  padding: 2px 9px;
+  line-height: 1.2;
+}
+
+.ludo-cell {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  background: #10291e;
+  border: 1px solid rgba(232, 197, 116, 0.16);
+  border-radius: 3px;
+}
+
+.ludo-start-R {
+  background: linear-gradient(135deg, #d94a4a, #7e1f1f);
+  border-color: rgba(255, 150, 150, 0.5);
+}
+
+.ludo-start-G {
+  background: linear-gradient(135deg, #2fae68, #145c36);
+  border-color: rgba(120, 235, 170, 0.45);
+}
+
+.ludo-start-Y {
+  background: linear-gradient(135deg, #e0b52f, #8a670f);
+  border-color: rgba(255, 226, 130, 0.55);
+}
+
+.ludo-start-B {
+  background: linear-gradient(135deg, #407fd8, #1c4285);
+  border-color: rgba(140, 185, 255, 0.5);
+}
+
+.ludo-home-cell {
+  border-radius: 3px;
+}
+
+.ludo-home-R {
+  background: rgba(225, 75, 75, 0.62);
+  border-color: rgba(255, 130, 130, 0.55);
+}
+
+.ludo-home-G {
+  background: rgba(53, 185, 111, 0.6);
+  border-color: rgba(120, 235, 170, 0.5);
+}
+
+.ludo-home-Y {
+  background: rgba(240, 195, 60, 0.62);
+  border-color: rgba(255, 226, 130, 0.55);
+}
+
+.ludo-home-B {
+  background: rgba(77, 141, 240, 0.62);
+  border-color: rgba(140, 185, 255, 0.55);
+}
+
+.ludo-safe::after {
+  content: "✦";
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: clamp(6px, 1vw, 9px);
+  color: rgba(255, 255, 255, 0.72);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+
+.ludo-center {
+  position: absolute;
+  left: 40%;
+  top: 40%;
+  width: 20%;
+  height: 20%;
+  z-index: 1;
+  border-radius: 50%;
+  background: conic-gradient(from 45deg, #e14b4b 0 25%, #35b96f 0 50%, #f0c33c 0 75%, #4d8df0 0 100%);
+  border: 2px solid rgba(232, 197, 116, 0.5);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+}
+
+.ludo-center-mark {
+  width: 54%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #0a1d14;
+  border: 1px solid rgba(232, 197, 116, 0.4);
+  color: var(--gold-bright);
+  display: grid;
+  place-items: center;
+  font-size: clamp(10px, 1.8vw, 16px);
+}
+
+.ludo-token {
+  position: absolute;
+  z-index: 6;
+  width: 5.2%;
+  height: 5.2%;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.72);
+  display: grid;
+  place-items: center;
+  font-size: clamp(8px, 1.4vw, 12px);
+  font-weight: 800;
+  color: #fff;
+  line-height: 1;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.5);
+  cursor: default;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ludo-token:disabled {
+  opacity: 1;
+}
+
+.ludo-token-R {
+  background: linear-gradient(145deg, #f06a6a, #b52d2d);
+}
+
+.ludo-token-G {
+  background: linear-gradient(145deg, #49cd82, #1e8a4d);
+}
+
+.ludo-token-Y {
+  background: linear-gradient(145deg, #f6d35a, #c69a20);
+  color: #3b2b00;
+  text-shadow: 0 1px 1px rgba(255, 255, 255, 0.35);
+}
+
+.ludo-token-B {
+  background: linear-gradient(145deg, #6ba3f7, #2f63c9);
+}
+
+.ludo-token.stacked {
+  width: 4.4%;
+  height: 4.4%;
+  font-size: clamp(7px, 1.1vw, 9.5px);
+}
+
+.ludo-token.can-move {
+  z-index: 9;
+  cursor: pointer;
+  transform: translate(-50%, -50%) scale(1.14);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.82), 0 0 16px rgba(232, 197, 116, 0.9);
+}
+
+.ludo-token.can-move:hover {
+  transform: translate(-50%, -50%) scale(1.2);
+}
+
+.ludo-side {
+  flex: 0 0 168px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  padding-top: 6px;
+}
+
+.ludo-roll {
+  width: 156px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 10px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: linear-gradient(160deg, rgba(24, 66, 49, 0.9), rgba(8, 26, 19, 0.94));
+  color: var(--ink);
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.ludo-roll:disabled {
+  opacity: 0.78;
+  cursor: default;
+}
+
+.ludo-roll:not(:disabled) {
+  border-color: var(--line-strong);
+  box-shadow: 0 0 0 1px rgba(232, 197, 116, 0.18), 0 8px 22px rgba(0, 0, 0, 0.35);
+}
+
+.ludo-roll:not(:disabled):hover {
+  transform: translateY(-2px);
+  border-color: var(--gold);
+  box-shadow: 0 0 0 1px rgba(232, 197, 116, 0.32), 0 10px 24px rgba(0, 0, 0, 0.4), 0 0 18px rgba(232, 197, 116, 0.16);
+}
+
+.ludo-roll-label {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.ludo-die {
+  width: 54px;
+  height: 54px;
+  padding: 8px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  gap: 3px;
+  background: #f4ebd6;
+  border-radius: 12px;
+  box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.12), 0 4px 10px rgba(0, 0, 0, 0.35);
+}
+
+.ludo-die i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+}
+
+.ludo-die i.on {
+  background: #1c2c24;
+}
+
+.ludo-die-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 26px;
+  font-weight: 900;
+  color: #7b6a4d;
+}
+
+.ludo-status {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--muted);
+  text-align: center;
+  min-height: 32px;
+}
+
+.ludo-streak {
+  color: #ffdca0;
+  border-color: rgba(232, 197, 116, 0.4);
+}
+
+.ludo-streak.danger {
+  color: #ffb3b3;
+  border-color: rgba(255, 120, 120, 0.5);
+  background: rgba(120, 30, 30, 0.28);
+}
+
+.ludo-legend {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  padding: 2px 4px;
+  font-size: 10.5px;
+  color: var(--muted-2);
+}
+
+.ludo-legend span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ludo-legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  display: inline-block;
+}
+
+.ludo-legend-safe {
+  background: rgba(232, 197, 116, 0.75);
+}
+
+.ludo-legend-star {
+  background: #10291e;
+  border: 1px solid rgba(232, 197, 116, 0.55);
+}
+
+.ludo-opponent .score-badge,
+.ludo-home-badge {
+  color: var(--token-color, var(--gold-bright));
+  border-color: rgba(255, 255, 255, 0.2);
+  font-size: 13px;
+  min-width: 42px;
+  padding: 3px 6px;
+}
+
+.ludo-hand {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.ludo-hand-token {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 122px;
+  padding: 7px 11px 7px 7px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  border-left-width: 4px;
+  background: rgba(8, 26, 19, 0.72);
+  color: var(--ink);
+  text-align: left;
+  cursor: default;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.ludo-hand-R {
+  border-left-color: #e14b4b;
+}
+
+.ludo-hand-G {
+  border-left-color: #35b96f;
+}
+
+.ludo-hand-Y {
+  border-left-color: #f0c33c;
+}
+
+.ludo-hand-B {
+  border-left-color: #4d8df0;
+}
+
+.ludo-hand-token.done {
+  opacity: 0.55;
+}
+
+.ludo-hand-token.can-move {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 1px rgba(232, 197, 116, 0.28), 0 0 16px rgba(232, 197, 116, 0.18);
+  cursor: pointer;
+  transform: translateY(-1px);
+}
+
+.ludo-hand-pip {
+  width: 27px;
+  height: 27px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--token-color, #d8c18a);
+  border: 2px solid rgba(255, 255, 255, 0.65);
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+
+.ludo-hand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+  min-width: 0;
+}
+
+.ludo-hand-label {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.ludo-hand-state {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.ludo-result-tokens {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.ludo-result-token {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.ludo-result-token.home {
+  background: var(--token-color, var(--gold));
+  border-color: rgba(255, 255, 255, 0.65);
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.25);
+}
+
+.ludo-result-note {
+  width: 100%;
+  font-size: 10.5px;
+  color: var(--muted-2);
+}
+
+@media (max-width: 760px) {
+  .ludo-stage {
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .ludo-board-wrap {
+    width: min(100%, 440px);
+  }
+
+  .ludo-side {
+    flex: 0 0 auto;
+    width: 100%;
+    max-width: 440px;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "roll status"
+      "roll streak"
+      "legend legend";
+    align-items: center;
+    gap: 6px 12px;
+    padding: 0;
+  }
+
+  .ludo-roll {
+    grid-area: roll;
+    flex-direction: row;
+    width: auto;
+    padding: 8px 12px;
+    gap: 10px;
+  }
+
+  .ludo-die {
+    width: 44px;
+    height: 44px;
+    padding: 6px;
+    border-radius: 10px;
+  }
+
+  .ludo-status {
+    grid-area: status;
+    text-align: left;
+    min-height: 0;
+    margin: 0;
+  }
+
+  .ludo-streak {
+    grid-area: streak;
+    justify-self: start;
+  }
+
+  .ludo-legend {
+    grid-area: legend;
+    flex-direction: row;
+    justify-content: center;
+    gap: 14px;
+    padding: 0;
+  }
+}
+
+@media (max-width: 520px) {
+  .ludo-board-wrap {
+    width: 100%;
+  }
+
+  .ludo-token {
+    width: 6%;
+    height: 6%;
+    border-width: 1.5px;
+    font-size: 9px;
+  }
+
+  .ludo-token.stacked {
+    width: 5%;
+    height: 5%;
+    font-size: 8px;
+  }
+
+  .ludo-hand {
+    gap: 6px;
+  }
+
+  .ludo-hand-token {
+    flex: 1 1 calc(50% - 6px);
+    min-width: 0;
+    padding: 6px 8px 6px 6px;
+  }
+
+  .ludo-hand-label {
+    font-size: 11px;
+  }
+
+  .ludo-hand-state {
+    font-size: 9.5px;
+  }
+
+  .ludo-side {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "roll"
+      "status"
+      "streak";
+    justify-items: center;
+  }
+
+  .ludo-roll {
+    width: 100%;
+    max-width: 250px;
+    justify-content: center;
+  }
+
+  .ludo-status {
+    text-align: center;
+  }
+
+  .ludo-legend {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
