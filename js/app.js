@@ -1,24 +1,9 @@
-import {
-  SUITS,
-  SUIT_SYMBOLS,
-  SUIT_NAMES,
-  cardRank,
-  rankLabel,
-  createMatch,
-  startNextRound,
-  resetMatch,
-  playCard,
-  discardCard,
-  passTurn,
-  legalMoves,
-  viewForPlayer,
-} from './rules.js';
-import { chooseBotAction } from './bot.js';
+import { GAMES, GAME_LIST, DEFAULT_GAME_ID } from './games/index.js';
 
 const PREFIX = 'sevenskop-v1-';
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const NAME_KEY = 'seven-sekop:name';
-const BOT_NAMES = ['Bot Andi', 'Bot Sari', 'Bot Budi', 'Bot Rina', 'Bot Joko', 'Bot Dewi'];
+const BOT_NAMES = ['Bot Andi', 'Bot Sari', 'Bot Budi', 'Bot Rina', 'Bot Joko', 'Bot Dewi', 'Bot Tono', 'Bot Wati'];
 const BOT_DELAY_MS = 850;
 
 const $ = (id) => document.getElementById(id);
@@ -32,7 +17,9 @@ const app = {
   myId: null,
   hostId: null,
   token: null,
-  target: 100,
+  gameId: DEFAULT_GAME_ID,
+  game: GAMES[DEFAULT_GAME_ID],
+  settings: GAMES[DEFAULT_GAME_ID].defaultSettings(),
   view: null,
   lastLobby: null,
   hostState: null,
@@ -43,8 +30,6 @@ const app = {
   guestConn: null,
   guestAttempt: null,
   botTimer: null,
-  lastPlayKey: null,
-  handRound: null,
   actionPending: false,
   resultsShownKey: null,
   modalDismissible: true,
@@ -64,23 +49,6 @@ function initialOf(name) {
 
 function avatarClass(seatIndex) {
   return 'avatar alt-' + (seatIndex % 4);
-}
-
-function isRed(card) {
-  const suit = card[0];
-  return suit === 'H' || suit === 'D';
-}
-
-function cardInner(card) {
-  return `<span class="c-rank">${rankLabel(cardRank(card))}</span><span class="c-suit">${SUIT_SYMBOLS[card[0]]}</span>`;
-}
-
-function cardText(card) {
-  return `${rankLabel(cardRank(card))}${SUIT_SYMBOLS[card[0]]}`;
-}
-
-function cardInline(card) {
-  return `<span class="card-inline ${isRed(card) ? 'red' : ''}">${cardText(card)}</span>`;
 }
 
 function randomId(length = 16) {
@@ -222,6 +190,16 @@ function cleanupConnection() {
   }
 }
 
+function setGame(gameId) {
+  const game = GAMES[gameId];
+  if (!game) return false;
+  if (app.game && app.game !== game && typeof app.game.resetViewState === 'function') app.game.resetViewState();
+  app.gameId = game.meta.id;
+  app.game = game;
+  app.resultsShownKey = null;
+  return true;
+}
+
 function resetRoomState() {
   if (app.botTimer) {
     clearTimeout(app.botTimer);
@@ -229,12 +207,12 @@ function resetRoomState() {
   }
   cleanupConnection();
   hideNetOverlay();
+  if (app.game && typeof app.game.resetViewState === 'function') app.game.resetViewState();
   app.role = null;
   app.code = null;
   app.myId = null;
   app.hostId = null;
   app.token = null;
-  app.target = 100;
   app.view = null;
   app.lastLobby = null;
   app.hostState = null;
@@ -242,10 +220,10 @@ function resetRoomState() {
   app.hostTokens = new Map();
   app.hostConns = new Map();
   app.hostConnected = new Map();
-  app.lastPlayKey = null;
-  app.handRound = null;
   app.actionPending = false;
   app.resultsShownKey = null;
+  setGame(DEFAULT_GAME_ID);
+  app.settings = app.game.defaultSettings();
   if (app.celebrateCanvas) {
     app.celebrateCanvas.remove();
     app.celebrateCanvas = null;
@@ -291,7 +269,6 @@ function createRoom(rawName) {
   app.name = name;
   app.myId = 'p1';
   app.hostId = 'p1';
-  app.target = 100;
   app.hostPlayers = [{ id: 'p1', name, isHost: true, token: 'host' }];
   app.hostTokens = new Map([['host', 'p1']]);
   app.hostConns = new Map();
@@ -410,7 +387,8 @@ function buildLobby() {
   return {
     code: app.code,
     hostId: app.hostId,
-    target: app.target,
+    gameId: app.gameId,
+    settings: app.settings,
     players: app.hostPlayers.map((p) => ({
       id: p.id,
       name: p.name,
@@ -439,8 +417,9 @@ function nextPlayerId() {
 
 function addBots(count = 1) {
   if (app.role !== 'host' || app.hostState) return;
+  const max = app.game.meta.maxPlayers;
   let added = 0;
-  while (added < count && app.hostPlayers.length < 4) {
+  while (added < count && app.hostPlayers.length < max) {
     const id = nextPlayerId();
     const used = new Set(app.hostPlayers.map((p) => p.name));
     const name = BOT_NAMES.find((n) => !used.has(n)) || 'Bot ' + id.slice(1);
@@ -464,6 +443,45 @@ function isBotId(playerId) {
   return !!(app.hostPlayers.find((p) => p.id === playerId && p.isBot) || (app.hostState && app.hostState.players.find((p) => p.id === playerId && p.isBot)));
 }
 
+function switchGame(gameId) {
+  if (app.role !== 'host' || app.hostState) return;
+  const game = GAMES[gameId];
+  if (!game || game.meta.id === app.gameId) return;
+  const max = game.meta.maxPlayers;
+  if (app.hostPlayers.length > max) {
+    let excess = app.hostPlayers.length - max;
+    const trimmed = [];
+    for (let i = app.hostPlayers.length - 1; i >= 0 && excess > 0; i--) {
+      const p = app.hostPlayers[i];
+      if (p.isBot) {
+        trimmed.push(p.id);
+        excess--;
+      }
+    }
+    if (excess > 0) {
+      toast(`Game ${game.meta.title} maksimal ${max} pemain. Keluarkan pemain dulu.`, 'error');
+      return;
+    }
+    for (const pid of trimmed) {
+      app.hostPlayers = app.hostPlayers.filter((p) => p.id !== pid);
+      app.hostConnected.delete(pid);
+    }
+  }
+  if (typeof app.game.resetViewState === 'function') app.game.resetViewState();
+  app.gameId = game.meta.id;
+  app.game = game;
+  app.settings = game.defaultSettings();
+  app.resultsShownKey = null;
+  broadcastLobby();
+}
+
+function applySettings(patch, { live = false } = {}) {
+  if (app.role !== 'host' || app.hostState) return;
+  app.settings = app.game.normalizeSettings({ ...app.settings, ...patch });
+  if (live) return;
+  broadcastLobby();
+}
+
 function scheduleBotTurn() {
   if (app.botTimer) {
     clearTimeout(app.botTimer);
@@ -477,21 +495,56 @@ function scheduleBotTurn() {
     app.botTimer = null;
     if (app.role !== 'host' || app.hostState !== state) return;
     if (state.phase !== 'playing' || state.turn !== botId) return;
-    const action = chooseBotAction(state, botId);
+    const action = app.game.botAction(state, botId);
     if (!action) return;
     handleAction(botId, action);
   }, BOT_DELAY_MS);
+}
+
+function buildCtx() {
+  const view = app.view;
+  const myId = view ? view.myId : app.myId;
+  const me = view && view.players ? view.players.find((p) => p.id === myId) || null : null;
+  return {
+    app,
+    view,
+    me,
+    myId,
+    $,
+    escapeHtml,
+    initialOf,
+    avatarClass,
+    toast,
+    openModal,
+    closeModal,
+    celebrate,
+    dispatchAction,
+    dispatchWithAnimation,
+  };
+}
+
+function renderGame() {
+  const view = app.view;
+  if (!view || !app.game) return;
+  const screenEl = $('screen-game');
+  if (screenEl) screenEl.dataset.game = app.gameId;
+  const brandEl = $('game-brand');
+  if (brandEl) brandEl.innerHTML = `<span class="spade">${escapeHtml(app.game.meta.icon)}</span> ${escapeHtml(app.game.meta.title.toUpperCase())}`;
+  const key = app.game.resultsKey(view);
+  $('btn-results').classList.toggle('hidden', !key);
+  app.game.render(buildCtx());
 }
 
 function broadcastState() {
   if (app.role !== 'host' || !app.hostState) return;
   const state = app.hostState;
   const connected = connectedMap();
+  const extra = { code: app.code, hostId: app.hostId, gameId: app.gameId };
   for (const [pid, conn] of app.hostConns.entries()) {
-    const view = viewForPlayer(state, pid, { connected, extra: { code: app.code, hostId: app.hostId } });
+    const view = app.game.viewForPlayer(state, pid, { connected, extra });
     sendTo(conn, { type: 'state', view });
   }
-  app.view = viewForPlayer(state, app.myId, { connected, extra: { code: app.code, hostId: app.hostId } });
+  app.view = app.game.viewForPlayer(state, app.myId, { connected, extra });
   if (app.screen !== 'game') showScreen('game');
   else renderGame();
   maybeShowResults();
@@ -567,8 +620,9 @@ function handleJoin(conn, rawName, rawToken) {
     }, 500);
     return;
   }
-  if (app.hostPlayers.length >= 4) {
-    sendTo(conn, { type: 'error', message: 'Kamar sudah penuh (maksimal 4 pemain).' });
+  const max = app.game.meta.maxPlayers;
+  if (app.hostPlayers.length >= max) {
+    sendTo(conn, { type: 'error', message: `Kamar sudah penuh (maksimal ${max} pemain).` });
     setTimeout(() => {
       try {
         conn.close();
@@ -616,20 +670,14 @@ function handleAction(playerId, action) {
   if (app.role !== 'host' || !app.hostState || !action || typeof action !== 'object') return;
   const state = app.hostState;
   let result;
-  if (action.type === 'play') {
-    result = playCard(state, playerId, String(action.card || ''), action.aceSide === 'high' || action.aceSide === 'low' ? action.aceSide : null);
-  } else if (action.type === 'discard') {
-    result = discardCard(state, playerId, String(action.card || ''));
-  } else if (action.type === 'pass') {
-    result = passTurn(state, playerId);
-  } else if (action.type === 'nextRound') {
+  if (action.type === 'nextRound') {
     if (playerId !== app.hostId || state.phase !== 'roundEnd') return;
-    result = startNextRound(state);
+    result = app.game.nextRound(state);
   } else if (action.type === 'reset') {
     if (playerId !== app.hostId || state.phase !== 'gameEnd') return;
-    result = resetMatch(state);
+    result = app.game.reset(state);
   } else {
-    return;
+    result = app.game.handleAction(state, playerId, action);
   }
   if (!result || !result.ok) {
     const message = (result && result.error) || 'Aksi tidak valid';
@@ -656,6 +704,19 @@ function dispatchAction(action) {
       toast('Koneksi ke host terputus', 'error');
     }
   }
+}
+
+function dispatchWithAnimation(button, action) {
+  if (app.actionPending) return;
+  app.actionPending = true;
+  if (button) {
+    button.classList.add('playing');
+    button.disabled = true;
+  }
+  window.setTimeout(() => {
+    app.actionPending = false;
+    dispatchAction(action);
+  }, 160);
 }
 
 function showJoinError(message) {
@@ -808,15 +869,32 @@ function onHostMessage(msg) {
     app.lastLobby = msg.lobby;
     app.code = msg.lobby.code;
     app.hostId = msg.lobby.hostId;
-    showScreen('lobby');
-    renderLobby();
+    if (msg.lobby.gameId && GAMES[msg.lobby.gameId]) {
+      if (app.gameId !== msg.lobby.gameId) {
+        if (typeof app.game.resetViewState === 'function') app.game.resetViewState();
+        app.gameId = msg.lobby.gameId;
+        app.game = GAMES[app.gameId];
+        app.resultsShownKey = null;
+      }
+    }
+    app.settings = app.game.normalizeSettings(msg.lobby.settings || {});
+    if (app.screen !== 'lobby') showScreen('lobby');
+    else renderLobby();
   } else if (msg.type === 'state') {
     app.view = msg.view;
     if (msg.view.code) app.code = msg.view.code;
     if (msg.view.hostId) app.hostId = msg.view.hostId;
+    if (msg.view.gameId && GAMES[msg.view.gameId]) {
+      if (app.gameId !== msg.view.gameId) {
+        if (typeof app.game.resetViewState === 'function') app.game.resetViewState();
+        app.gameId = msg.view.gameId;
+        app.game = GAMES[app.gameId];
+        app.resultsShownKey = null;
+      }
+    }
     app.lastLobby = null;
-    showScreen('game');
-    renderGame();
+    if (app.screen !== 'game') showScreen('game');
+    else renderGame();
     maybeShowResults();
   } else if (msg.type === 'error') {
     toast(msg.message || 'Terjadi kesalahan', 'error');
@@ -825,44 +903,52 @@ function onHostMessage(msg) {
 
 function hostStartGame() {
   if (app.role !== 'host' || app.hostState) return;
-  if (app.hostPlayers.length < 2) {
-    toast('Butuh minimal 2 pemain untuk mulai', 'error');
+  const min = app.game.meta.minPlayers;
+  if (app.hostPlayers.length < min) {
+    toast(`Butuh minimal ${min} pemain untuk mulai`, 'error');
     return;
   }
-  const target = clampTarget(app.target);
-  app.target = target;
+  app.settings = app.game.normalizeSettings(app.settings);
   const players = app.hostPlayers.map((p) => ({ id: p.id, name: p.name, isBot: !!p.isBot }));
   try {
-    app.hostState = createMatch(players, target);
+    app.hostState = app.game.createState(players, app.settings);
   } catch (err) {
-    toast(err.message, 'error');
+    toast(err.message || 'Gagal memulai permainan', 'error');
     return;
   }
   app.resultsShownKey = null;
+  if (typeof app.game.resetViewState === 'function') app.game.resetViewState();
   broadcastState();
   scheduleBotTurn();
-}
-
-function clampTarget(value) {
-  let n = Number(value);
-  if (!Number.isFinite(n)) n = 100;
-  n = Math.round(n);
-  if (n < 50) n = 50;
-  if (n > 1000) n = 1000;
-  return n;
 }
 
 function renderLobby() {
   const lobby = app.lastLobby;
   if (app.screen !== 'lobby' || !lobby) return;
+  const game = app.game;
+  const max = game.meta.maxPlayers;
+  const min = game.meta.minPlayers;
+  const isHost = app.role === 'host';
   $('lobby-code').textContent = lobby.code;
   const link = buildInviteLink(lobby.code);
   $('lobby-link-text').textContent = link;
-  $('btn-share-wa').href = 'https://wa.me/?text=' + encodeURIComponent(`Ayo main Seven Sekop! Gabung ke kamarku lewat link ini: ${link}`);
+  $('btn-share-wa').href = 'https://wa.me/?text=' + encodeURIComponent(`Ayo main ${game.meta.title}! Gabung ke kamarku lewat link ini: ${link}`);
 
-  const isHost = app.role === 'host';
+  const picker = $('lobby-games');
+  picker.innerHTML = GAME_LIST.map((g) => {
+    const active = g.meta.id === app.gameId;
+    return `<button type="button" class="game-pick ${active ? 'active' : ''}" data-game="${g.meta.id}" ${isHost ? '' : 'disabled'}>
+      <span class="game-pick-icon" aria-hidden="true">${escapeHtml(g.meta.icon)}</span>
+      <span class="game-pick-body">
+        <span class="game-pick-name">${escapeHtml(g.meta.title)}</span>
+        <span class="game-pick-sub">${escapeHtml(g.meta.tagline)}</span>
+      </span>
+      <span class="game-pick-players">${g.meta.minPlayers}–${g.meta.maxPlayers} pemain</span>
+    </button>`;
+  }).join('');
+
   const total = lobby.players.length;
-  $('lobby-count').textContent = `${total}/4`;
+  $('lobby-count').textContent = `${total}/${max}`;
   const container = $('lobby-players');
   container.innerHTML = '';
   lobby.players.forEach((p, index) => {
@@ -887,7 +973,7 @@ function renderLobby() {
       </div>`
     );
   });
-  for (let i = total; i < 4; i++) {
+  for (let i = total; i < max; i++) {
     if (isHost) {
       container.insertAdjacentHTML('beforeend', '<button type="button" class="lobby-player empty add-bot-slot" data-add-bot="1">+ Tambah Bot</button>');
     } else {
@@ -895,453 +981,29 @@ function renderLobby() {
     }
   }
 
-  const targetInput = $('lobby-target');
-  targetInput.disabled = !isHost;
-  if (document.activeElement !== targetInput) targetInput.value = lobby.target;
-  document.querySelectorAll('#lobby-presets button').forEach((btn) => {
-    btn.disabled = !isHost;
-    btn.classList.toggle('active', Number(btn.dataset.target) === Number(lobby.target));
-  });
+  const settingsEl = $('lobby-settings');
+  if (settingsEl) {
+    game.renderSettings(settingsEl, { settings: app.settings, isHost, onChange: applySettings });
+  }
 
   const startBtn = $('btn-start');
   const fillBtn = $('btn-fill-bots');
   const statusEl = $('lobby-status');
-  const missing = 4 - total;
+  const missing = max - total;
   if (isHost) {
     startBtn.classList.remove('hidden');
-    startBtn.disabled = total < 2;
+    startBtn.disabled = total < min;
     fillBtn.classList.toggle('hidden', missing <= 0);
     fillBtn.disabled = missing <= 0;
     fillBtn.textContent = `Isi ${missing} Bot`;
-    if (total < 2) statusEl.textContent = 'Butuh minimal 2 pemain. Tambah bot atau bagikan link undangan ke temanmu.';
-    else if (total < 4) statusEl.textContent = `${total} pemain siap. Kamu bisa mulai sekarang, tambah bot, atau tunggu teman bergabung.`;
-    else statusEl.textContent = 'Kamar penuh (4 pemain). Siap dimulai!';
+    if (total < min) statusEl.textContent = `Butuh minimal ${min} pemain. Tambah bot atau bagikan link undangan ke temanmu.`;
+    else if (total < max) statusEl.textContent = `${total} pemain siap. Kamu bisa mulai sekarang, tambah bot, atau tunggu teman bergabung.`;
+    else statusEl.textContent = `Kamar penuh (${max} pemain). Siap dimulai!`;
   } else {
     startBtn.classList.add('hidden');
     fillBtn.classList.add('hidden');
-    statusEl.textContent = `Menunggu host memulai permainan... (${total}/4 pemain)`;
+    statusEl.textContent = `Menunggu host memulai permainan... (${total}/${max} pemain)`;
   }
-}
-
-function nextLowRank(row, aceMode) {
-  if (!row.opened || row.closed || row.lowClosed) return null;
-  if (row.low > 2) return row.low - 1;
-  if (row.low === 2) return aceMode === null || aceMode === 'low' ? 14 : null;
-  return null;
-}
-
-function nextHighRank(row, aceMode) {
-  if (!row.opened || row.closed || row.highClosed) return null;
-  if (row.high < 13) return row.high + 1;
-  if (row.high === 13) return aceMode === null || aceMode === 'high' ? 14 : null;
-  return null;
-}
-
-function renderTable(view, justPlayedCard = null) {
-  const container = $('table-rows');
-  container.innerHTML = '';
-  for (const suit of SUITS) {
-    const row = view.table[suit];
-    const red = suit === 'H' || suit === 'D';
-    const rowPlayed = !!justPlayedCard && justPlayedCard[0] === suit;
-    const suitHead = (statusText, statusAttr = '') => `<div class="suit-row-head">
-      <span class="suit-name"><span class="suit-symbol ${red ? 'red' : ''}">${SUIT_SYMBOLS[suit]}</span>${SUIT_NAMES[suit]}</span>
-      <span class="suit-status" ${statusAttr}>${statusText}</span>
-    </div>`;
-    if (!row.opened) {
-      container.insertAdjacentHTML(
-        'beforeend',
-        `<div class="suit-row" data-suit="${suit}">
-          ${suitHead('Belum dibuka')}
-          <div class="suit-row-cards">
-            <div class="suit-empty"><span class="card mini back"></span> Belum dibuka — tunggu kartu 7</div>
-          </div>
-        </div>`
-      );
-      continue;
-    }
-    const lowNext = nextLowRank(row, view.aceMode);
-    const highNext = nextHighRank(row, view.aceMode);
-    const cards = [];
-    if (lowNext !== null) cards.push({ rank: lowNext, ghost: true });
-    if (row.lowClosed && row.low === 1) cards.push({ rank: 14 });
-    const lowStart = row.lowClosed && row.low === 1 ? 2 : Math.max(row.low, 2);
-    for (let r = lowStart; r <= 6; r++) cards.push({ rank: r });
-    cards.push({ rank: 7 });
-    for (let r = 8; r <= Math.min(row.high, 13); r++) cards.push({ rank: r });
-    if (row.highClosed && row.high === 14) cards.push({ rank: 14 });
-    if (highNext !== null) cards.push({ rank: highNext, ghost: true });
-    const cardsHtml = cards
-      .map((item) => {
-        const suitSymbol = SUIT_SYMBOLS[suit];
-        const rankText = rankLabel(item.rank);
-        const played = !item.ghost && justPlayedCard === suit + rankLabel(item.rank);
-        return `<div class="card mini ${red ? 'red' : ''} ${item.ghost ? 'ghost' : ''} ${played ? 'just-played' : ''}" title="${rankText}${suitSymbol}">
-          <span class="c-rank">${rankText}</span><span class="c-suit">${suitSymbol}</span>
-        </div>`;
-      })
-      .join('');
-    let status = 'Terbuka';
-    if (row.closed) status = 'Tertutup';
-    else if (lowNext === null && highNext === null) status = 'Lengkap';
-    else if (row.highClosed) status = 'Atas tutup';
-    else if (row.lowClosed) status = 'Bawah tutup';
-    container.insertAdjacentHTML(
-      'beforeend',
-      `<div class="suit-row ${rowPlayed ? 'played' : ''} ${row.closed ? 'closed' : ''}" data-suit="${suit}">
-        ${suitHead('', 'data-status')}
-        <div class="suit-row-cards">${cardsHtml}</div>
-      </div>`
-    );
-    container.querySelector(`[data-suit="${suit}"] [data-status]`).textContent = status;
-  }
-}
-
-function opponentHtml(player, seatIndex, isTurn) {
-  const tags = [];
-  if (player.isBot) tags.push('<span class="tag-bot">Bot</span>');
-  else if (seatIndex === 0) tags.push('<span class="tag-host">Host</span>');
-  return `<div class="opponent ${isTurn ? 'turn' : ''} ${player.connected === false ? 'offline' : ''}">
-    <span class="${avatarClass(seatIndex)}">${escapeHtml(initialOf(player.name))}</span>
-    <div class="opp-info">
-      <span class="opp-name">${escapeHtml(player.name)}${tags.join('')}</span>
-      <span class="opp-stats">${player.cardCount} kartu · ${player.deadCount} mati${player.connected === false ? ' · offline' : ''}</span>
-    </div>
-    <div class="score-badge" title="Total skor terbakar">${player.score}</div>
-  </div>`;
-}
-
-function renderGame() {
-  const view = app.view;
-  if (!view) return;
-  $('chip-room').innerHTML = `Kamar <b>${escapeHtml(app.code || '-')}</b>`;
-  $('chip-round').innerHTML = `Putaran <b>${view.round}</b>`;
-  $('chip-target').innerHTML = `Target <b>${view.target}</b>`;
-  if (view.aceMode === 'high') $('chip-ace').innerHTML = 'As <b>↑ 15</b>';
-  else if (view.aceMode === 'low') $('chip-ace').innerHTML = 'As <b>↓ 1</b>';
-  else $('chip-ace').innerHTML = 'As <b>?</b>';
-
-  const hasResults = !!(view.lastRound && (view.phase === 'roundEnd' || view.phase === 'gameEnd'));
-  $('btn-results').classList.toggle('hidden', !hasResults);
-
-  const myIndex = view.players.findIndex((p) => p.id === view.myId);
-  const me = view.players[myIndex] || { id: view.myId, name: app.name, cardCount: 0, deadCount: 0, score: 0, connected: true };
-  const opponents = view.players.filter((p) => p.id !== view.myId);
-  $('opponents').innerHTML = opponents
-    .map((p) => opponentHtml(p, view.players.findIndex((x) => x.id === p.id), view.turn === p.id))
-    .join('');
-
-  const playEntries = view.log.filter((entry) => entry.type === 'play');
-  const lastPlay = playEntries.length ? playEntries[playEntries.length - 1] : null;
-  const playKey = lastPlay ? `${view.round}:${lastPlay.playerId}:${lastPlay.card}` : null;
-  const justPlayedCard = playKey && playKey !== app.lastPlayKey ? lastPlay.card : null;
-  app.lastPlayKey = playKey;
-  renderTable(view, justPlayedCard);
-
-  const myTurn = view.phase === 'playing' && view.turn === view.myId;
-  const turnPlayer = view.players.find((p) => p.id === view.turn);
-  $('me-zone').classList.toggle('my-turn', myTurn);
-  $('me-avatar').textContent = initialOf(me.name);
-  $('me-avatar').className = avatarClass(myIndex < 0 ? 0 : myIndex);
-  $('me-name').textContent = me.name;
-  const roleTag = myIndex === 0 ? 'Host · ' : '';
-  const connTag = me.connected === false ? ' · terputus' : '';
-  $('me-sub').textContent = `${roleTag}Skor ${me.score} · Mati ${me.deadCount} · Sisa ${me.cardCount}${connTag}`;
-
-  const clientState = {
-    phase: view.phase,
-    turn: view.turn,
-    hands: { [view.myId]: view.hand },
-    table: view.table,
-    aceMode: view.aceMode,
-  };
-  const moves = legalMoves(clientState, view.myId);
-  const playMap = new Map();
-  for (const move of moves.plays) {
-    if (!playMap.has(move.card)) playMap.set(move.card, []);
-    playMap.get(move.card).push(move);
-  }
-  const discardSet = new Set(moves.discards);
-  const discardMode = myTurn && moves.plays.length === 0 && moves.discards.length > 0;
-  const passMode = myTurn && moves.plays.length === 0 && moves.canPass;
-
-  const hint = $('action-hint');
-  hint.className = 'action-hint';
-  if (view.phase === 'gameEnd') {
-    hint.textContent = 'Permainan selesai — lihat hasil';
-  } else if (view.phase === 'roundEnd') {
-    hint.textContent = 'Putaran selesai — lihat hasil';
-  } else if (myTurn) {
-    if (moves.plays.length > 0) {
-      hint.textContent = 'Giliranmu — pilih kartu yang menyala untuk dimainkan';
-      hint.classList.add('active');
-    } else if (discardMode) {
-      hint.textContent = 'Tidak ada kartu bisa dimainkan — pilih 1 kartu untuk dibuang mati (6 & 8 tidak bisa)';
-      hint.classList.add('danger');
-    } else {
-      hint.textContent = 'Tidak ada kartu bisa dimainkan — lewati giliranmu';
-      hint.classList.add('danger');
-    }
-  } else {
-    hint.textContent = view.turn && turnPlayer ? `Menunggu ${turnPlayer.name}...` : '';
-  }
-  $('btn-pass').classList.toggle('hidden', !passMode);
-
-  const handEl = $('hand');
-  const newDeal = app.handRound !== view.round;
-  app.handRound = view.round;
-  handEl.classList.toggle('deal-in', newDeal);
-  if (!view.hand.length) {
-    handEl.innerHTML = '<div class="hand-empty">Tidak ada kartu di tangan.</div>';
-  } else {
-    handEl.innerHTML = view.hand
-      .map((card, index) => {
-        const isPlayable = playMap.has(card);
-        const isKillable = discardMode && discardSet.has(card);
-        const cls = ['card', 'hand-card', isRed(card) ? 'red' : '', isPlayable ? 'playable' : isKillable ? 'killable' : 'dim'].filter(Boolean).join(' ');
-        return `<button type="button" class="${cls}" data-card="${card}" style="--i:${index}" aria-label="Kartu ${cardText(card)}">${cardInner(card)}</button>`;
-      })
-      .join('');
-  }
-  handEl.querySelectorAll('.hand-card').forEach((btn) => {
-    btn.addEventListener('click', () => onHandCardClick(btn.dataset.card, playMap, discardSet, discardMode, btn));
-  });
-}
-
-function dispatchWithCardAnimation(button, action) {
-  if (app.actionPending) return;
-  app.actionPending = true;
-  if (button) {
-    button.classList.add('playing');
-    button.disabled = true;
-  }
-  window.setTimeout(() => {
-    app.actionPending = false;
-    dispatchAction(action);
-  }, 160);
-}
-
-function onHandCardClick(card, playMap, discardSet, discardMode, button) {
-  const view = app.view;
-  if (!view || view.phase !== 'playing') return;
-  if (view.turn !== view.myId) {
-    toast('Bukan giliranmu');
-    return;
-  }
-  const options = playMap.get(card);
-  if (options && options.length > 0) {
-    if (options.length === 1) {
-      dispatchWithCardAnimation(button, { type: 'play', card, aceSide: options[0].aceSide });
-    } else {
-      openAceChoice(card, options, button);
-    }
-    return;
-  }
-  if (discardMode && discardSet.has(card)) {
-    openDiscardConfirm(card, button);
-    return;
-  }
-  const rank = cardRank(card);
-  if (rank === 6 || rank === 8) toast('Kartu 6 dan 8 tidak boleh dibuang mati', 'error');
-  else toast('Kartu ini belum bisa dimainkan sekarang');
-}
-
-function openAceChoice(card, options, button) {
-  const buttons = options
-    .map((opt) => {
-      const side = opt.aceSide;
-      const label = side === 'high' ? 'Letakkan di atas (setelah K)' : 'Letakkan di bawah (setelah 2)';
-      const value = side === 'high' ? 'Nilai mati 15' : 'Nilai mati 1';
-      return `<button type="button" class="ace-btn" data-side="${side}"><span>${label}</span><b>${value}</b></button>`;
-    })
-    .join('');
-  openModal({
-    title: `Pilih Posisi ${cardInline(card)}`,
-    subtitle: 'Posisi As pertama akan mengunci semua As berikutnya sampai kartu habis.',
-    narrow: true,
-    bodyHtml: `<div class="ace-choice">${buttons}</div>`,
-    footerHtml: '<button type="button" class="btn btn-ghost" data-modal-dismiss="1">Batal</button>',
-    onMount(root) {
-      root.querySelectorAll('.ace-btn').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const side = btn.dataset.side;
-          closeModal();
-          dispatchWithCardAnimation(button, { type: 'play', card, aceSide: side });
-        });
-      });
-    },
-  });
-}
-
-function openDiscardConfirm(card, button) {
-  openModal({
-    title: 'Buang Kartu Mati?',
-    subtitle: `Kartu ${cardInline(card)} akan dibuang tertutup. Nilainya dihitung di akhir putaran dan tidak bisa dilihat lagi.`,
-    narrow: true,
-    bodyHtml: `<div style="display:flex;justify-content:center;padding:8px 0 2px"><div class="card hand-card ${isRed(card) ? 'red' : ''}" style="cursor:default;transform:none">${cardInner(card)}</div></div>`,
-    footerHtml: `
-      <button type="button" class="btn btn-ghost" data-modal-dismiss="1">Batal</button>
-      <button type="button" class="btn btn-danger" id="btn-confirm-discard">Ya, Buang Mati</button>`,
-    onMount(root) {
-      root.querySelector('#btn-confirm-discard').addEventListener('click', () => {
-        closeModal();
-        dispatchWithCardAnimation(button, { type: 'discard', card });
-      });
-    },
-  });
-}
-
-function logEntryHtml(entry, players) {
-  const nameOf = (id) => {
-    const p = players.find((x) => x.id === id);
-    return p ? escapeHtml(p.name) : 'Pemain';
-  };
-  if (!entry || typeof entry !== 'object') return '';
-  if (entry.type === 'play') {
-    const verb = entry.opening ? 'membuka' : 'memainkan';
-    let suffix = '';
-    if (entry.aceSide === 'high') suffix = ' di atas';
-    else if (entry.aceSide === 'low') suffix = ' di bawah';
-    return `<b>${nameOf(entry.playerId)}</b> ${verb} ${cardInline(entry.card)}${suffix}`;
-  }
-  if (entry.type === 'kill') return `<b>${nameOf(entry.playerId)}</b> membuang 1 kartu mati`;
-  if (entry.type === 'pass') return `<b>${nameOf(entry.playerId)}</b> melewati giliran`;
-  if (entry.type === 'round') return `Putaran ${entry.round} dimulai`;
-  if (entry.type === 'roundEnd') return `Putaran ${entry.round} selesai`;
-  return '';
-}
-
-function openHistoryModal() {
-  const view = app.view;
-  if (!view) return;
-  const items = view.log
-    .slice()
-    .reverse()
-    .map((entry) => logEntryHtml(entry, view.players))
-    .filter(Boolean);
-  const bodyHtml = items.length
-    ? `<ul class="result-list">${items.map((item) => `<li>${item}</li>`).join('')}</ul>`
-    : '<p class="hint">Belum ada riwayat.</p>';
-  openModal({
-    title: 'Riwayat Permainan',
-    subtitle: `Kamar ${escapeHtml(app.code || '')} · Putaran ${view.round}`,
-    bodyHtml,
-  });
-}
-
-function rulesListHtml() {
-  return `<ul class="rules-modal-list">
-    <li><strong>Tujuan:</strong> buang semua kartu, tapi jangan sampai total kartu matimu paling banyak.</li>
-    <li>52 kartu dibagi rata ke 2–4 pemain. Pemegang <strong>7♠</strong> otomatis membuka meja.</li>
-    <li>Sambungkan kartu ke deret meja: <strong>6→5→4→3→2</strong> atau <strong>8→9→10→J→Q→K→A</strong>, atau buka suit baru dengan <strong>7</strong>.</li>
-    <li><strong>Wajib main kalau bisa.</strong> Kartu 7 selalu dikeluarkan lebih dulu sebelum membuang kartu mati.</li>
-    <li>Kalau tidak ada kartu yang bisa dimainkan, buang 1 kartu tertutup sebagai kartu mati. <strong>Kartu 6 dan 8 tidak boleh</strong> dibuang mati, kecuali suitnya sudah ditutup oleh As.</li>
-    <li>Kartu mati tertutup untuk semua pemain, termasuk pemiliknya, dan baru dibuka di akhir putaran.</li>
-    <li>Nilai mati: 2–10 = angka, J = 11, Q = 12, K = 13. <strong>As</strong> setelah K = 15, setelah 2 = 1. As pertama yang dimainkan menutup <strong>seluruh suit itu</strong>: semua kartu suit tersebut yang belum ada di meja menjadi mati, dan semua As berikutnya mengikuti sisi yang sama.</li>
-    <li>Tiap putaran, nilai kartu mati ditambahkan ke total skor. Pemain yang totalnya mencapai target dinyatakan <strong>terbakar</strong> dan kalah; total terendah menang.</li>
-  </ul>`;
-}
-
-function openRulesModal() {
-  openModal({
-    title: 'Cara Bermain Seven Sekop',
-    subtitle: 'Aturan singkat yang dipakai di meja ini.',
-    bodyHtml: rulesListHtml(),
-  });
-}
-
-function openLeaveConfirm() {
-  const isHost = app.role === 'host';
-  openModal({
-    title: 'Keluar dari Kamar?',
-    subtitle: isHost
-      ? 'Kamu adalah host. Jika keluar, kamar akan ditutup dan semua pemain terputus.'
-      : 'Kamu bisa bergabung lagi lewat link undangan selama host masih membuka kamar.',
-    narrow: true,
-    footerHtml: `
-      <button type="button" class="btn btn-ghost" data-modal-dismiss="1">Batal</button>
-      <button type="button" class="btn btn-danger" id="btn-confirm-leave">Keluar</button>`,
-    onMount(root) {
-      root.querySelector('#btn-confirm-leave').addEventListener('click', leaveRoom);
-    },
-  });
-}
-
-function openResultsModal() {
-  const view = app.view;
-  const lr = view && view.lastRound;
-  if (!lr) return;
-  const gameEnd = view.phase === 'gameEnd';
-  const players = view.players;
-  const totalOf = (p) => lr.totals[p.id] ?? p.score;
-  const sorted = players.slice().sort((a, b) => totalOf(a) - totalOf(b));
-  const minTotal = Math.min(...players.map(totalOf));
-  const winners = players.filter((p) => totalOf(p) === minTotal);
-  const burnedNames = (lr.burned || [])
-    .map((id) => {
-      const p = players.find((x) => x.id === id);
-      return p ? p.name : '';
-    })
-    .filter(Boolean);
-  const winnerNames = winners.map((p) => p.name);
-  const subtitle = gameEnd
-    ? `${escapeHtml(burnedNames.join(' & ') || 'Ada pemain')} terbakar! ${escapeHtml(winnerNames.join(' & '))} menang dengan total terendah.`
-    : `Belum ada yang mencapai target ${view.target}. Lanjut ke putaran berikutnya.`;
-  const aceText = lr.aceMode === 'high'
-    ? 'As di atas (nilai 15)'
-    : lr.aceMode === 'low'
-      ? 'As di bawah (nilai 1)'
-      : 'As belum dimainkan (mati = 1)';
-  const rowsHtml = sorted
-    .map((p) => {
-      const deadCards = lr.deadRevealed[p.id] || [];
-      const deadHtml = deadCards.length
-        ? deadCards.map((card) => `<div class="card mini ${isRed(card) ? 'red' : ''}">${cardInner(card)}</div>`).join('')
-        : '<span class="none">Tidak ada kartu mati</span>';
-      const burned = (lr.burned || []).includes(p.id);
-      const tags = [];
-      if (burned) tags.push('<span class="badge badge-burn">Terbakar</span>');
-      if (gameEnd && totalOf(p) === minTotal) tags.push('<span class="badge badge-win">Terendah</span>');
-      return `<div class="result-row ${p.id === view.myId ? 'me' : ''} ${burned ? 'burned' : ''}">
-        <div class="result-player">
-          <span class="${avatarClass(players.findIndex((x) => x.id === p.id))}">${escapeHtml(initialOf(p.name))}</span>
-          <div class="result-name">${escapeHtml(p.name)}${p.isBot ? ' <span class="tag-bot">Bot</span>' : ''}${p.id === view.myId ? ' <span class="tag-you">Kamu</span>' : ''}<div class="result-tags">${tags.join('')}</div></div>
-        </div>
-        <div class="result-dead">${deadHtml}</div>
-        <div class="result-points">
-          <span class="delta">+${lr.roundPoints[p.id] ?? 0} putaran ini</span>
-          <span class="total">${lr.totals[p.id] ?? p.score}</span>
-        </div>
-      </div>`;
-    })
-    .join('');
-  const isHost = app.role === 'host';
-  const primaryLabel = gameEnd ? 'Main Lagi (Reset Skor)' : 'Putaran Berikutnya';
-  const footerHtml = `
-    <button type="button" class="btn btn-ghost" data-modal-dismiss="1">Lihat Meja</button>
-    ${isHost ? `<button type="button" class="btn btn-primary" id="btn-next-round">${primaryLabel}</button>` : '<span class="hint" style="align-self:center">Menunggu host melanjutkan...</span>'}`;
-  openModal({
-    title: gameEnd ? 'Permainan Selesai' : `Putaran ${lr.round} Selesai`,
-    subtitle,
-    bodyHtml: `
-      <div class="result-meta">
-        <span class="chip">Target <b>${view.target}</b></span>
-        <span class="chip">${aceText}</span>
-      </div>
-      <div class="results">${rowsHtml}</div>`,
-    footerHtml,
-    kind: 'results',
-    onMount(root) {
-      const nextBtn = root.querySelector('#btn-next-round');
-      if (nextBtn) {
-        nextBtn.addEventListener('click', () => {
-          closeModal();
-          app.resultsShownKey = null;
-          dispatchAction({ type: gameEnd ? 'reset' : 'nextRound' });
-        });
-      }
-    },
-  });
 }
 
 function celebrate({ big = false } = {}) {
@@ -1483,18 +1145,34 @@ function celebrate({ big = false } = {}) {
 
 function maybeShowResults() {
   const view = app.view;
-  if (!view) return;
-  if (view.phase === 'playing') {
-    if (app.modalKind === 'results') closeModal();
+  const game = app.game;
+  if (!view || !game) return;
+  const key = game.resultsKey(view);
+  if (!key) {
+    if (view.phase === 'playing' && app.modalKind === 'results') closeModal();
     return;
   }
-  if (!view.lastRound) return;
-  if (view.phase !== 'roundEnd' && view.phase !== 'gameEnd') return;
-  const key = `${view.round}:${view.phase}:${view.lastRound.round}`;
   if (app.resultsShownKey === key) return;
   app.resultsShownKey = key;
   celebrate({ big: view.phase === 'gameEnd' });
-  openResultsModal();
+  game.openResults(buildCtx());
+}
+
+function openLeaveConfirm() {
+  const isHost = app.role === 'host';
+  openModal({
+    title: 'Keluar dari Kamar?',
+    subtitle: isHost
+      ? 'Kamu adalah host. Jika keluar, kamar akan ditutup dan semua pemain terputus.'
+      : 'Kamu bisa bergabung lagi lewat link undangan selama host masih membuka kamar.',
+    narrow: true,
+    footerHtml: `
+      <button type="button" class="btn btn-ghost" data-modal-dismiss="1">Batal</button>
+      <button type="button" class="btn btn-danger" id="btn-confirm-leave">Keluar</button>`,
+    onMount(root) {
+      root.querySelector('#btn-confirm-leave').addEventListener('click', leaveRoom);
+    },
+  });
 }
 
 function updateInviteText(code) {
@@ -1613,35 +1291,14 @@ function bindEvents() {
       .catch(() => toast('Gagal menyalin link. Salin manual dari kotak link.', 'error'));
   });
 
-  $('lobby-target').addEventListener('input', () => {
-    if (app.role !== 'host') return;
-    const value = Number($('lobby-target').value);
-    if (Number.isFinite(value) && value >= 50 && value <= 1000) {
-      app.target = value;
-      document.querySelectorAll('#lobby-presets button').forEach((btn) => {
-        btn.classList.toggle('active', Number(btn.dataset.target) === value);
-      });
-    }
-  });
-
-  $('lobby-target').addEventListener('change', () => {
-    if (app.role !== 'host') return;
-    app.target = clampTarget($('lobby-target').value);
-    $('lobby-target').value = app.target;
-    broadcastLobby();
-  });
-
-  document.querySelectorAll('#lobby-presets button').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      if (app.role !== 'host') return;
-      app.target = clampTarget(btn.dataset.target);
-      $('lobby-target').value = app.target;
-      broadcastLobby();
-    });
+  $('lobby-games').addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-game]');
+    if (!btn || app.role !== 'host' || app.hostState) return;
+    switchGame(btn.dataset.game);
   });
 
   $('btn-start').addEventListener('click', hostStartGame);
-  $('btn-fill-bots').addEventListener('click', () => addBots(4 - app.hostPlayers.length));
+  $('btn-fill-bots').addEventListener('click', () => addBots(app.game.meta.maxPlayers - app.hostPlayers.length));
   $('lobby-players').addEventListener('click', (event) => {
     if (app.role !== 'host') return;
     const addBtn = event.target.closest('[data-add-bot]');
@@ -1654,9 +1311,15 @@ function bindEvents() {
   });
   $('btn-lobby-leave').addEventListener('click', openLeaveConfirm);
   $('btn-leave').addEventListener('click', openLeaveConfirm);
-  $('btn-history').addEventListener('click', openHistoryModal);
-  $('btn-rules').addEventListener('click', openRulesModal);
-  $('btn-results').addEventListener('click', openResultsModal);
+  $('btn-history').addEventListener('click', () => {
+    if (app.view && app.game && typeof app.game.openHistory === 'function') app.game.openHistory(buildCtx());
+  });
+  $('btn-rules').addEventListener('click', () => {
+    if (app.view && app.game && typeof app.game.openRules === 'function') app.game.openRules(buildCtx());
+  });
+  $('btn-results').addEventListener('click', () => {
+    if (app.view && app.game && typeof app.game.openResults === 'function') app.game.openResults(buildCtx());
+  });
   $('btn-pass').addEventListener('click', () => dispatchAction({ type: 'pass' }));
 
   document.addEventListener('keydown', (event) => {
