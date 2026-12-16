@@ -15,6 +15,7 @@ import {
 } from '../rules.js';
 import { chooseBotAction } from '../bot.js';
 import { playCardPlaySound, playCardDiscardSound, playPassSound, unlockAudio } from '../sound.js';
+import { isRoyalRank, playingCardFaceHtml } from '../card-art.js';
 
 export const meta = {
   id: 'seven-sekop',
@@ -137,7 +138,7 @@ function isRed(card) {
 }
 
 function cardInner(card) {
-  return `<span class="c-rank">${rankLabel(cardRank(card))}</span><span class="c-suit">${SUIT_SYMBOLS[card[0]]}</span>`;
+  return playingCardFaceHtml(card, { mini: false });
 }
 
 function cardText(card) {
@@ -199,9 +200,14 @@ function renderTable(container, view, justPlayedCard = null) {
       .map((item) => {
         const suitSymbol = SUIT_SYMBOLS[suit];
         const rankText = rankLabel(item.rank);
-        const played = !item.ghost && justPlayedCard === suit + rankLabel(item.rank);
-        return `<div class="card mini ${red ? 'red' : ''} ${item.ghost ? 'ghost' : ''} ${played ? 'just-played' : ''}" title="${rankText}${suitSymbol}">
-          <span class="c-rank">${rankText}</span><span class="c-suit">${suitSymbol}</span>
+        const cardCode = suit + rankText;
+        const played = !item.ghost && justPlayedCard === cardCode;
+        const royal = !item.ghost && isRoyalRank(item.rank);
+        const face = royal
+          ? playingCardFaceHtml(cardCode, { mini: true })
+          : `<span class="c-rank">${rankText}</span><span class="c-suit">${suitSymbol}</span>`;
+        return `<div class="card mini ${red ? 'red' : ''} ${royal ? 'royal' : ''} ${item.ghost ? 'ghost' : ''} ${played ? 'just-played' : ''}" title="${rankText}${suitSymbol}">
+          ${face}
         </div>`;
       })
       .join('');
@@ -333,7 +339,8 @@ export function render(ctx) {
       .map((card, index) => {
         const isPlayable = playMap.has(card);
         const isKillable = discardMode && discardSet.has(card);
-        const cls = ['card', 'hand-card', isRed(card) ? 'red' : '', isPlayable ? 'playable' : isKillable ? 'killable' : 'dim'].filter(Boolean).join(' ');
+        const royal = isRoyalRank(cardRank(card));
+        const cls = ['card', 'hand-card', isRed(card) ? 'red' : '', royal ? 'royal' : '', isPlayable ? 'playable' : isKillable ? 'killable' : 'dim'].filter(Boolean).join(' ');
         return `<button type="button" class="${cls}" data-card="${card}" style="--i:${index}" aria-label="Kartu ${cardText(card)}">${cardInner(card)}</button>`;
       })
       .join('');
@@ -401,7 +408,7 @@ function openDiscardConfirm(ctx, card, button) {
     title: 'Buang Kartu Mati?',
     subtitle: `Kartu ${cardInline(card)} akan dibuang tertutup. Nilainya dihitung di akhir putaran dan tidak bisa dilihat lagi.`,
     narrow: true,
-    bodyHtml: `<div style="display:flex;justify-content:center;padding:8px 0 2px"><div class="card hand-card ${isRed(card) ? 'red' : ''}" style="cursor:default;transform:none">${cardInner(card)}</div></div>`,
+    bodyHtml: `<div style="display:flex;justify-content:center;padding:8px 0 2px"><div class="card hand-card ${isRed(card) ? 'red' : ''} ${isRoyalRank(cardRank(card)) ? 'royal' : ''}" style="cursor:default;transform:none">${cardInner(card)}</div></div>`,
     footerHtml: `
       <button type="button" class="btn btn-ghost" data-modal-dismiss="1">Batal</button>
       <button type="button" class="btn btn-danger" id="btn-confirm-discard">Ya, Buang Mati</button>`,

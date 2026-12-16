@@ -4,7 +4,9 @@ import { GAMES, GAME_LIST, DEFAULT_GAME_ID } from '../js/games/index.js';
 import * as sevenSekop from '../js/games/seven-sekop.js';
 import * as uno from '../js/games/uno.js';
 import * as ludo from '../js/games/ludo.js';
+import * as truf from '../js/games/truf.js';
 import { viewForPlayer, playCard } from '../js/rules.js';
+import { isRoyalRank, playingCardFaceHtml } from '../js/card-art.js';
 
 const REQUIRED = [
   'defaultSettings',
@@ -26,8 +28,8 @@ const REQUIRED = [
 
 test('registry game: default Seven Sekop, id unik, kontrak adapter lengkap', () => {
   assert.equal(DEFAULT_GAME_ID, 'seven-sekop');
-  assert.equal(GAME_LIST.length, 3);
-  assert.deepEqual(Object.keys(GAMES).sort(), ['ludo', 'seven-sekop', 'uno']);
+  assert.equal(GAME_LIST.length, 4);
+  assert.deepEqual(Object.keys(GAMES).sort(), ['ludo', 'seven-sekop', 'truf', 'uno']);
   const ids = new Set();
   for (const game of GAME_LIST) {
     const { meta } = game;
@@ -142,8 +144,9 @@ test('adapter Ludo: state, view, aksi, bot, dan reset', () => {
   assert.equal(ludo.handleAction(state, 'p1', null).ok, false);
   assert.equal(ludo.handleAction(state, 'p1', { type: 'roll' }).ok, true);
   const rolledView = ludo.viewForPlayer(state, 'p1', {});
-  assert.ok(rolledView.dice >= 1 && rolledView.dice <= 6);
-  assert.equal(ludo.handleAction(state, 'p2', { type: 'roll' }).ok, false);
+  assert.ok(rolledView.lastDice >= 1 && rolledView.lastDice <= 6);
+  const otherTurn = rolledView.turn === 'p1' ? 'p2' : 'p1';
+  assert.equal(ludo.handleAction(state, otherTurn, { type: 'roll' }).ok, false);
   ludo.reset(state);
   assert.equal(state.phase, 'playing');
 
@@ -164,6 +167,52 @@ test('adapter Ludo: state, view, aksi, bot, dan reset', () => {
   const nextRound = ludo.nextRound(state);
   assert.equal(nextRound.ok, true);
   assert.equal(state.phase, 'playing');
+});
+
+test('kartu royal J, Q, K menampilkan ilustrasi sekaligus huruf J, Q, K yang jelas', () => {
+  assert.equal(isRoyalRank(10), false);
+  assert.equal(isRoyalRank(11), true);
+  assert.equal(isRoyalRank(12), true);
+  assert.equal(isRoyalRank(13), true);
+  assert.equal(isRoyalRank(14), false);
+
+  for (const [card, letter] of [['SJ', 'J'], ['HQ', 'Q'], ['DK', 'K']]) {
+    const full = playingCardFaceHtml(card, { mini: false });
+    assert.ok(full.includes('c-royal-svg'), `${card} harus punya SVG ilustrasi`);
+    assert.ok(full.includes(`>${letter}<`), `${card} harus menampilkan huruf ${letter}`);
+    const mini = playingCardFaceHtml(card, { mini: true });
+    assert.ok(mini.includes('c-royal-svg'), `${card} mini harus punya SVG ilustrasi`);
+    assert.ok(mini.includes(`>${letter}<`), `${card} mini harus menampilkan huruf ${letter}`);
+  }
+});
+
+test('adapter Truf: settings, state, bid, trik, bot, dan reset', () => {
+  assert.deepEqual(truf.defaultSettings(), { target: 100 });
+  assert.deepEqual(truf.normalizeSettings({ target: 10 }), { target: 50 });
+  assert.deepEqual(truf.normalizeSettings({ target: 9999 }), { target: 500 });
+
+  const players = [1, 2, 3, 4].map((i) => ({ id: 'p' + i, name: 'P' + i, isBot: i > 1 }));
+  const state = truf.createState(players, { target: 100 });
+  assert.equal(state.phase, 'bidding');
+  assert.equal(truf.resultsKey(truf.viewForPlayer(state, 'p1')), null);
+
+  let guard = 0;
+  while ((state.phase === 'bidding' || state.phase === 'playing') && guard < 200) {
+    guard++;
+    const actor = state.phase === 'bidding'
+      ? state.players.find((p) => state.bidCards[p.id] === null).id
+      : state.turn;
+    const action = truf.botAction(state, actor);
+    assert.ok(action);
+    const res = truf.handleAction(state, actor, action);
+    assert.equal(res.ok, true, `aksi Truf gagal: ${res.error || ''}`);
+  }
+  assert.ok(state.phase === 'roundEnd' || state.phase === 'gameEnd');
+  const doneView = truf.viewForPlayer(state, 'p1');
+  assert.ok(truf.resultsKey(doneView));
+  const next = state.phase === 'roundEnd' ? truf.nextRound(state) : truf.reset(state);
+  assert.equal(next.ok, true);
+  assert.equal(state.phase, 'bidding');
 });
 
 test('engine 7S tetap kompatibel dengan adapter', () => {

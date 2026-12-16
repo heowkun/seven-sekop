@@ -3153,6 +3153,370 @@ input {
   }
 }
 
+/* ---------- Kartu Royal J, Q, K (Seven Sekop & Truf) ---------- */
+.card.royal {
+  overflow: hidden;
+  background: linear-gradient(155deg, #fffdf4 0%, #f0e3c4 100%);
+}
+
+.card.royal .c-corner {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 0.92;
+  pointer-events: none;
+}
+
+.card.royal .c-tl {
+  top: 3px;
+  left: 4px;
+}
+
+.card.royal .c-br {
+  right: 4px;
+  bottom: 3px;
+  transform: rotate(180deg);
+}
+
+.card.royal .c-corner .c-rank {
+  font-size: 0.5em;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.card.royal .c-corner .c-suit-sm {
+  font-size: 0.38em;
+  line-height: 1;
+}
+
+.card.royal .c-royal-center {
+  position: relative;
+  z-index: 1;
+  width: 72%;
+  height: 76%;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.c-royal-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.card.mini.royal {
+  padding: 0;
+}
+
+.card.mini.royal .c-tl {
+  top: 2px;
+  left: 2px;
+  padding: 1px 2px;
+  border-radius: 3px;
+  background: rgba(255, 252, 242, 0.92);
+}
+
+.card.mini.royal .c-corner .c-rank {
+  font-size: calc(var(--mini-w) * 0.36);
+}
+
+.card.mini.royal .c-corner .c-suit-sm {
+  font-size: calc(var(--mini-w) * 0.28);
+}
+
+.c-royal-mini-art {
+  position: absolute;
+  inset: 14% 8% 6% 18%;
+  opacity: 0.92;
+  pointer-events: none;
+}
+
+/* ---------- Permainan Truf ---------- */
+#screen-game[data-game="truf"] .table-rows {
+  justify-content: center;
+}
+
+.truf-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+.truf-banner,
+.truf-topbar,
+.truf-reveal-banner {
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: rgba(9, 28, 20, 0.78);
+}
+
+.truf-banner {
+  text-align: center;
+}
+
+.truf-banner-title {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--gold-bright);
+  margin-bottom: 3px;
+}
+
+.truf-banner-sub {
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.truf-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.truf-meta-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.truf-suit-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(232, 197, 116, 0.35);
+  color: var(--gold-bright);
+  font-weight: 800;
+  font-size: 12px;
+}
+
+.truf-suit-pill.red {
+  color: #ff9a94;
+  border-color: rgba(255, 130, 125, 0.45);
+}
+
+.truf-suit-pill.pending {
+  color: var(--muted);
+}
+
+.truf-reveal-banner {
+  border-color: rgba(246, 217, 150, 0.5);
+  background: linear-gradient(155deg, rgba(24, 68, 49, 0.92), rgba(9, 28, 20, 0.94));
+  text-align: center;
+  animation: trufRevealPop 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes trufRevealPop {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.truf-reveal-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--gold-bright);
+  margin-bottom: 6px;
+}
+
+.truf-reveal-list {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.truf-reveal-chip {
+  font-size: 11.5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(7, 20, 15, 0.72);
+  color: var(--muted);
+}
+
+.truf-reveal-chip.win {
+  border-color: var(--gold);
+  color: var(--gold-bright);
+  background: rgba(232, 197, 116, 0.14);
+}
+
+.truf-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(126px, 1fr));
+  gap: 12px;
+  width: 100%;
+}
+
+.truf-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 8px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: rgba(8, 26, 19, 0.65);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+}
+
+.truf-slot.turn {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 1px rgba(232, 197, 116, 0.25), 0 0 18px rgba(232, 197, 116, 0.16);
+}
+
+.truf-slot.ready {
+  border-color: rgba(120, 220, 165, 0.42);
+}
+
+.truf-slot.winner {
+  border-color: var(--gold-bright);
+  background: linear-gradient(160deg, rgba(44, 96, 66, 0.78), rgba(10, 32, 22, 0.9));
+  box-shadow: 0 0 0 2px rgba(246, 217, 150, 0.45), 0 10px 24px rgba(0, 0, 0, 0.42);
+  transform: translateY(-3px);
+}
+
+.truf-slot-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+  max-width: 100%;
+}
+
+.truf-mini-av {
+  width: 22px;
+  height: 22px;
+  font-size: 10px;
+}
+
+.truf-card {
+  width: 68px;
+  height: 96px;
+  border-radius: 9px;
+  font-size: 30px;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.44), inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+}
+
+.truf-card .c-suit {
+  font-size: 34px;
+  line-height: 1.05;
+}
+
+.truf-card.just-played {
+  animation: cardLand 0.46s cubic-bezier(0.32, 0.9, 0.36, 1) both;
+}
+
+.truf-card.truf-cut {
+  outline: 2px solid var(--gold-bright);
+  box-shadow: 0 0 18px rgba(246, 217, 150, 0.45), 0 8px 18px rgba(0, 0, 0, 0.44);
+}
+
+.truf-empty-card {
+  width: 68px;
+  height: 96px;
+  border-radius: 9px;
+  border: 1px dashed rgba(232, 197, 116, 0.28);
+  background: rgba(255, 255, 255, 0.02);
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  color: var(--muted-2);
+}
+
+.truf-slot-note {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.truf-win-tag {
+  color: var(--gold-bright);
+}
+
+.truf-cut-tag {
+  color: #ffd37a;
+}
+
+.truf-grid.sweeping .truf-card {
+  animation: trufTrickSweep 0.48s cubic-bezier(0.55, 0, 0.85, 0.45) forwards;
+}
+
+@keyframes trufTrickSweep {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-44px) scale(0.68) rotate(8deg);
+  }
+}
+
+.tag-truf-lead {
+  margin-left: 5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #ffe39c;
+  background: rgba(232, 197, 116, 0.16);
+  border: 1px solid rgba(232, 197, 116, 0.35);
+}
+
+.card.hand-card.bid-selected {
+  outline: 2px solid #7fe3a8;
+  box-shadow: 0 0 16px rgba(127, 227, 168, 0.4);
+}
+
+.delta.good {
+  color: #8ce5b1;
+}
+
+.delta.bad {
+  color: #ff9c96;
+}
+
+@media (max-width: 520px) {
+  .truf-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .truf-card,
+  .truf-empty-card {
+    width: 56px;
+    height: 80px;
+    font-size: 25px;
+  }
+
+  .truf-card .c-suit {
+    font-size: 28px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

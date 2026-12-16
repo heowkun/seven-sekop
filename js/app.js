@@ -583,15 +583,23 @@ function scheduleBotTurn(delayMs = BOT_DELAY_MS) {
   }
   if (app.role !== 'host' || !app.hostState) return;
   const state = app.hostState;
-  if (state.phase !== 'playing' || !state.turn || !isBotId(state.turn)) return;
-  const botId = state.turn;
+  let botId = null;
+  if (typeof app.game.nextBotTurn === 'function') {
+    botId = app.game.nextBotTurn(state, isBotId);
+  } else if (state.phase === 'playing' && state.turn && isBotId(state.turn)) {
+    botId = state.turn;
+  }
+  if (!botId) return;
   app.botTimer = setTimeout(() => {
     app.botTimer = null;
     if (app.role !== 'host' || app.hostState !== state) return;
-    if (state.phase !== 'playing' || state.turn !== botId) return;
-    const action = app.game.botAction(state, botId);
+    const activeBot = typeof app.game.nextBotTurn === 'function'
+      ? app.game.nextBotTurn(state, isBotId)
+      : (state.phase === 'playing' && state.turn && isBotId(state.turn) ? state.turn : null);
+    if (!activeBot) return;
+    const action = app.game.botAction(state, activeBot);
     if (!action) return;
-    handleAction(botId, action);
+    handleAction(activeBot, action);
   }, delayMs);
 }
 
