@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { GAMES, GAME_LIST, DEFAULT_GAME_ID } from '../js/games/index.js';
 import * as sevenSekop from '../js/games/seven-sekop.js';
 import * as uno from '../js/games/uno.js';
+import * as ludo from '../js/games/ludo.js';
 import { viewForPlayer, playCard } from '../js/rules.js';
 
 const REQUIRED = [
@@ -25,8 +26,8 @@ const REQUIRED = [
 
 test('registry game: default Seven Sekop, id unik, kontrak adapter lengkap', () => {
   assert.equal(DEFAULT_GAME_ID, 'seven-sekop');
-  assert.equal(GAME_LIST.length, 2);
-  assert.deepEqual(Object.keys(GAMES).sort(), ['seven-sekop', 'uno']);
+  assert.equal(GAME_LIST.length, 3);
+  assert.deepEqual(Object.keys(GAMES).sort(), ['ludo', 'seven-sekop', 'uno']);
   const ids = new Set();
   for (const game of GAME_LIST) {
     const { meta } = game;
@@ -113,6 +114,55 @@ test('adapter Kartu Warna: settings, state, view, dan aksi', () => {
   assert.ok(uno.resultsKey(doneView));
   const next = state.phase === 'roundEnd' ? uno.nextRound(state) : uno.reset(state);
   assert.equal(next.ok, true);
+  assert.equal(state.phase, 'playing');
+});
+
+test('adapter Ludo: state, view, aksi, bot, dan reset', () => {
+  assert.deepEqual(ludo.defaultSettings(), {});
+  assert.deepEqual(ludo.normalizeSettings({ anything: true }), {});
+
+  const players = [1, 2, 3].map((i) => ({ id: 'p' + i, name: 'P' + i, isBot: i > 1 }));
+  const state = ludo.createState(players, {});
+  assert.equal(state.phase, 'playing');
+  assert.deepEqual(state.players.map((p) => p.color), ['R', 'G', 'Y']);
+
+  const view = ludo.viewForPlayer(state, 'p1', {
+    connected: { p1: true, p2: true, p3: false },
+    extra: { code: 'LUDO', hostId: 'p1', gameId: 'ludo' },
+  });
+  assert.equal(view.myId, 'p1');
+  assert.equal(view.code, 'LUDO');
+  assert.equal(view.gameId, 'ludo');
+  assert.equal(view.players.find((p) => p.id === 'p3').connected, false);
+  assert.equal(view.boardTokens.length, 12);
+  assert.equal(view.legalTokens.length, 0);
+  assert.equal(ludo.resultsKey(view), null);
+
+  assert.equal(ludo.handleAction(state, 'p1', { type: 'nope' }).ok, false);
+  assert.equal(ludo.handleAction(state, 'p1', null).ok, false);
+  assert.equal(ludo.handleAction(state, 'p1', { type: 'roll' }).ok, true);
+  const rolledView = ludo.viewForPlayer(state, 'p1', {});
+  assert.ok(rolledView.dice >= 1 && rolledView.dice <= 6);
+  assert.equal(ludo.handleAction(state, 'p2', { type: 'roll' }).ok, false);
+  ludo.reset(state);
+  assert.equal(state.phase, 'playing');
+
+  let guard = 0;
+  while (state.phase === 'playing' && guard < 20000) {
+    guard++;
+    const action = ludo.botAction(state, state.turn);
+    assert.ok(action && typeof action.type === 'string');
+    const res = ludo.handleAction(state, state.turn, action);
+    assert.equal(res.ok, true, `aksi bot Ludo gagal: ${JSON.stringify(action)} -> ${res.error || ''}`);
+  }
+  assert.equal(guard < 20000, true, 'simulasi bot adapter Ludo tidak selesai');
+  const doneView = ludo.viewForPlayer(state, 'p1', {});
+  assert.ok(ludo.resultsKey(doneView));
+  const next = ludo.reset(state);
+  assert.equal(next.ok, true);
+  assert.equal(state.phase, 'playing');
+  const nextRound = ludo.nextRound(state);
+  assert.equal(nextRound.ok, true);
   assert.equal(state.phase, 'playing');
 });
 
