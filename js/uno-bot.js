@@ -1,5 +1,13 @@
 import { COLORS, isWild, cardColor, cardValue, legalMoves } from './uno-rules.js';
 
+const UNO_CALL_RATE = 0.85;
+
+function playAction(card, hand, rng) {
+  const action = { type: 'play', card, color: isWild(card) ? chooseUnoColor(hand, rng) : null };
+  if (hand.length === 2 && rng() < UNO_CALL_RATE) action.uno = true;
+  return action;
+}
+
 function colorCounts(hand) {
   const counts = { R: 0, Y: 0, G: 0, B: 0 };
   for (const c of hand) if (!isWild(c)) counts[c[0]]++;
@@ -33,18 +41,18 @@ function playScore(card, hand) {
 }
 
 export function chooseUnoBotAction(state, playerId, rng = Math.random) {
-  const moves = legalMoves(state, playerId);
   const hand = state.hands[playerId] || [];
+  const called = !!(state.unoCalled && state.unoCalled[playerId]);
+  if (hand.length === 1 && !called) return { type: 'callUno' };
+  const pending = Array.isArray(state.unoPending) ? state.unoPending : [];
+  if (pending.some((id) => id !== playerId)) return { type: 'callUno' };
+  const moves = legalMoves(state, playerId);
   if (moves.plays.length > 0) {
-    if (state.drawnCard) {
-      const card = state.drawnCard;
-      return { type: 'play', card, color: isWild(card) ? chooseUnoColor(hand, rng) : null };
-    }
+    if (state.drawnCard) return playAction(state.drawnCard, hand, rng);
     const sorted = moves.plays
       .slice()
       .sort((a, b) => playScore(b, hand) - playScore(a, hand));
-    const pick = sorted[0];
-    return { type: 'play', card: pick, color: isWild(pick) ? chooseUnoColor(hand, rng) : null };
+    return playAction(sorted[0], hand, rng);
   }
   if (moves.canDraw) return { type: 'draw' };
   if (moves.canPass) return { type: 'pass' };
