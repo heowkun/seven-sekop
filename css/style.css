@@ -1095,6 +1095,46 @@ input {
   box-shadow: none;
 }
 
+.card.mini.just-played {
+  z-index: 3;
+  animation: cardLand 0.34s cubic-bezier(0.2, 0.85, 0.3, 1.25) both;
+}
+
+@keyframes cardLand {
+  0% {
+    opacity: 0;
+    transform: scale(0.55) rotate(-7deg);
+    filter: brightness(1.6);
+    box-shadow: 0 0 22px rgba(246, 217, 150, 0.8);
+  }
+  62% {
+    opacity: 1;
+    transform: scale(1.12) rotate(1.5deg);
+    filter: brightness(1.15);
+    box-shadow: 0 0 16px rgba(246, 217, 150, 0.55);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0);
+    filter: brightness(1);
+  }
+}
+
+.suit-row.played {
+  animation: rowFlash 0.55s ease;
+}
+
+@keyframes rowFlash {
+  0% {
+    border-color: rgba(246, 217, 150, 0.8);
+    box-shadow: inset 0 0 28px rgba(232, 197, 116, 0.14), 0 0 0 1px rgba(232, 197, 116, 0.25);
+  }
+  100% {
+    border-color: var(--line);
+    box-shadow: none;
+  }
+}
+
 .card.back {
   background:
     repeating-linear-gradient(45deg, rgba(232, 197, 116, 0.22) 0 3px, transparent 3px 8px),
@@ -1110,18 +1150,22 @@ input {
   border-radius: 9px;
   font-size: calc(var(--hand-w) * 0.47);
   cursor: pointer;
-  transition: transform 0.14s ease, box-shadow 0.14s ease, opacity 0.14s ease, filter 0.14s ease;
-  animation: cardIn 0.22s ease both;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease, filter 0.16s ease;
+}
+
+.hand.deal-in .card.hand-card {
+  animation: cardIn 0.26s ease both;
+  animation-delay: calc(var(--i, 0) * 14ms);
 }
 
 @keyframes cardIn {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(10px) scale(0.94);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
   }
 }
 
@@ -1131,40 +1175,72 @@ input {
 }
 
 .card.hand-card:hover {
-  transform: translateY(-7px);
+  transform: translateY(-8px);
 }
 
 .card.hand-card.dim {
-  opacity: 0.52;
-  filter: saturate(0.6) brightness(0.84);
+  opacity: 0.46;
+  filter: saturate(0.55) brightness(0.82);
   cursor: default;
+  transform: translateY(4px);
 }
 
 .card.hand-card.dim:hover {
-  transform: none;
+  transform: translateY(4px);
 }
 
 .card.hand-card.playable {
+  --lift: -18px;
   outline: 2px solid rgba(246, 217, 150, 0.95);
-  box-shadow: 0 0 0 3px rgba(232, 197, 116, 0.16), 0 10px 22px rgba(0, 0, 0, 0.45), 0 0 20px rgba(232, 197, 116, 0.4);
-  transform: translateY(-7px);
+  box-shadow: 0 0 0 3px rgba(232, 197, 116, 0.16), 0 12px 24px rgba(0, 0, 0, 0.45), 0 0 20px rgba(232, 197, 116, 0.4);
+  transform: translateY(var(--lift)) scale(1.03);
+  animation: playableGlow 1.8s ease-in-out infinite;
 }
 
 .card.hand-card.playable:hover {
-  transform: translateY(-13px);
-  box-shadow: 0 0 0 3px rgba(232, 197, 116, 0.24), 0 14px 26px rgba(0, 0, 0, 0.5), 0 0 26px rgba(232, 197, 116, 0.55);
+  transform: translateY(-27px) scale(1.05);
+  animation-play-state: paused;
+  box-shadow: 0 0 0 3px rgba(232, 197, 116, 0.24), 0 16px 30px rgba(0, 0, 0, 0.5), 0 0 28px rgba(232, 197, 116, 0.55);
 }
 
 .card.hand-card.killable {
+  --lift: -13px;
   outline: 2px dashed rgba(255, 130, 130, 0.92);
   box-shadow: 0 0 18px rgba(224, 96, 96, 0.3);
-  transform: translateY(-6px);
+  transform: translateY(var(--lift)) scale(1.02);
   cursor: pointer;
 }
 
 .card.hand-card.killable:hover {
-  transform: translateY(-11px);
+  transform: translateY(-21px) scale(1.04);
   box-shadow: 0 0 24px rgba(224, 96, 96, 0.5);
+}
+
+.card.hand-card.playing {
+  animation: cardOut 0.18s ease forwards;
+  pointer-events: none;
+}
+
+@keyframes playableGlow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 3px rgba(232, 197, 116, 0.16), 0 12px 24px rgba(0, 0, 0, 0.45), 0 0 18px rgba(232, 197, 116, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(232, 197, 116, 0.3), 0 14px 28px rgba(0, 0, 0, 0.48), 0 0 30px rgba(232, 197, 116, 0.58);
+  }
+}
+
+@keyframes cardOut {
+  from {
+    opacity: 1;
+    transform: translateY(var(--lift, 0)) scale(1.02);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-54px) scale(0.78) rotate(4deg);
+    filter: brightness(1.4);
+  }
 }
 
 .card.hand-card.killable::after {
@@ -1260,7 +1336,7 @@ input {
   justify-content: center;
   align-items: flex-end;
   gap: 5px;
-  padding: 12px 4px 6px;
+  padding: 22px 4px 6px;
   max-height: 33vh;
   overflow-y: auto;
   scrollbar-width: thin;
@@ -1770,7 +1846,7 @@ input {
   .hand {
     max-height: 28vh;
     gap: 4px;
-    padding-top: 10px;
+    padding-top: 18px;
   }
 
   .lobby-head {
