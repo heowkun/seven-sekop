@@ -11,6 +11,7 @@ import {
   playUnoCard,
   drawUnoCard,
   passUnoTurn,
+  callUno,
   unoViewForPlayer,
 } from '../uno-rules.js';
 import { chooseUnoBotAction } from '../uno-bot.js';
@@ -107,10 +108,11 @@ export function handleAction(state, playerId, action) {
   if (!action || typeof action !== 'object') return { ok: false, error: 'Aksi tidak valid' };
   if (action.type === 'play') {
     const color = COLORS.includes(action.color) ? action.color : null;
-    return playUnoCard(state, playerId, String(action.card || ''), color);
+    return playUnoCard(state, playerId, String(action.card || ''), color, Math.random, !!action.uno);
   }
   if (action.type === 'draw') return drawUnoCard(state, playerId);
   if (action.type === 'pass') return passUnoTurn(state, playerId);
+  if (action.type === 'callUno') return callUno(state, playerId);
   return { ok: false, error: 'Aksi tidak dikenal' };
 }
 
@@ -132,10 +134,37 @@ function colorKeyOf(card) {
   return isWild(card) ? 'W' : cardColor(card);
 }
 
-function activeStyle(card, view) {
-  if (!isWild(card)) return '';
-  const hex = COLOR_HEX[view.color] || '#ffffff';
-  return ` style="--uno-active:${hex}"`;
+function cornerLabel(card) {
+  if (card === 'W') return 'W';
+  if (card === 'W+4') return '+4';
+  const value = card.slice(1);
+  if (value === 'X') return '⊘';
+  if (value === 'V') return '⇄';
+  return value;
+}
+
+function centerLabel(card) {
+  if (card === 'W') return 'WILD';
+  if (card === 'W+4') return '+4';
+  const value = card.slice(1);
+  if (value === 'X') return '⊘';
+  if (value === 'V') return '⇄';
+  return value;
+}
+
+function cardKindClass(card) {
+  if (card === 'W+4') return ' uno-plus4';
+  if (card === 'W') return ' uno-wild';
+  const value = card.slice(1);
+  if (value === 'X') return ' uno-skip';
+  if (value === 'V') return ' uno-rev';
+  return '';
+}
+
+function faceHtml(card) {
+  const corner = cornerLabel(card);
+  const badge = isWild(card) ? '<span class="u-wild-badge" aria-hidden="true"></span>' : '';
+  return `${badge}<span class="u-corner u-tl" aria-hidden="true">${corner}</span><span class="u-main">${centerLabel(card)}</span><span class="u-corner u-br" aria-hidden="true">${corner}</span>`;
 }
 
 function cardAria(card) {
@@ -147,7 +176,6 @@ function opponentHtml(player, seatIndex, isTurn, ctx) {
   const tags = [];
   if (player.isBot) tags.push('<span class="tag-bot">Bot</span>');
   else if (seatIndex === 0) tags.push('<span class="tag-host">Host</span>');
-  if (player.cardCount === 1) tags.push('<span class="tag-uno">UNO!</span>');
   return `<div class="opponent ${isTurn ? 'turn' : ''} ${player.connected === false ? 'offline' : ''}">
     <span class="${ctx.avatarClass(seatIndex)}">${ctx.escapeHtml(ctx.initialOf(player.name))}</span>
     <div class="opp-info">
@@ -205,12 +233,12 @@ export function render(ctx) {
         <button type="button" id="uno-draw" class="uno-deck-btn ${drawDisabled ? 'disabled' : ''}" ${drawDisabled ? 'disabled' : ''} aria-label="Tarik kartu">
           <span class="card mini back"></span>
           <span class="uno-deck-text">${myTurn ? (view.drawnCard ? 'Sudah menarik' : 'Tarik Kartu') : 'Deck'}</span>
-          <span class="uno-deck-count">${view.deckCount} kartu</span>
+          <span class="uno-deck-count">${view.drawCount > 0 ? `${view.drawCount} kartu` : 'Kocok ulang'}</span>
         </button>
       </div>
       <div class="uno-pile">
-        <div class="card mini uno-card uno-${topColorKey} ${justPlayed ? 'just-played' : ''}" ${activeStyle(view.top, view)} aria-label="${ctx.escapeHtml(cardAria(view.top))}">
-          <span class="u-main">${cardLabel(view.top)}</span>
+        <div class="card mini uno-card uno-${topColorKey}${cardKindClass(view.top)} ${justPlayed ? 'just-played' : ''}" aria-label="${ctx.escapeHtml(cardAria(view.top))}">
+          ${faceHtml(view.top)}
         </div>
         <span class="uno-pile-label">Kartu atas · Warna aktif <b style="color:${colorHex}">${COLOR_NAMES[view.color] || '-'}</b></span>
       </div>
@@ -265,6 +293,18 @@ export function render(ctx) {
   passBtn.classList.toggle('hidden', !(myTurn && moves.canPass));
   passBtn.textContent = 'Lewati';
 
+  const unoBtn = $('btn-uno');
+  if (unoBtn) {
+    const pending = view.unoPending || [];
+    const iAmPending = pending.includes(view.myId) && me.cardCount === 1 && !view.unoCalled;
+    const canCatch = pending.some((id) => id !== view.myId);
+    const showUno = view.phase === 'playing' && (iAmPending || canCatch);
+    unoBtn.classList.toggle('hidden', !showUno);
+    unoBtn.classList.toggle('catch', !iAmPending && canCatch);
+    unoBtn.setAttribute('aria-label', iAmPending ? 'Bilang UNO, kartumu tinggal satu' : 'Tangkap pemain yang lupa bilang UNO');
+    unoBtn.title = iAmPending ? 'Kartumu tinggal 1 — tekan untuk bilang UNO' : 'Tangkap pemain yang lupa bilang UNO (+3 kartu)';
+  }
+
   const handEl = $('hand');
   const newDeal = handRound !== view.round;
   handRound = view.round;
@@ -276,12 +316,11 @@ export function render(ctx) {
       .map((card, index) => {
         const playable = myTurn && playSet.has(card);
         const key = colorKeyOf(card);
-        const cls = ['card', 'hand-card', 'uno-card', 'uno-' + key, playable ? 'playable' : '', !playable && myTurn ? 'dim' : '']
+        const cls = ['card', 'hand-card', 'uno-card', 'uno-' + key + cardKindClass(card), playable ? 'playable' : '', !playable && myTurn ? 'dim' : '']
           .filter(Boolean)
           .join(' ');
-        return `<button type="button" class="${cls}" data-card="${card}" style="--i:${index}" ${activeStyle(card, view)} aria-label="${ctx.escapeHtml(cardAria(card))}">
-          <span class="u-main">${cardLabel(card)}</span>
-          <span class="u-sub">${isWild(card) ? 'Wild' : COLOR_NAMES[cardColor(card)]}</span>
+        return `<button type="button" class="${cls}" data-card="${card}" style="--i:${index}" aria-label="${ctx.escapeHtml(cardAria(card))}">
+          ${faceHtml(card)}
         </button>`;
       })
       .join('');
@@ -357,6 +396,10 @@ export function openHistory(ctx) {
       }
       if (entry.type === 'draw') return `<b>${nameOf(entry.playerId)}</b> menarik 1 kartu`;
       if (entry.type === 'pass') return `<b>${nameOf(entry.playerId)}</b> melewati giliran`;
+      if (entry.type === 'uno') return `<b>${nameOf(entry.playerId)}</b> bilang <b>UNO!</b>`;
+      if (entry.type === 'unoPenalty') {
+        return `<b>${nameOf(entry.playerId)}</b> menangkap <b>${nameOf(entry.targetId)}</b> — <b>${nameOf(entry.targetId)}</b> lupa bilang UNO dan menarik 3 kartu`;
+      }
       if (entry.type === 'roundEnd') return `<b>${nameOf(entry.winnerId)}</b> menang putaran (+${entry.gained} poin)`;
       return '';
     })
@@ -382,8 +425,9 @@ export function openRules(ctx) {
       <li><strong>Skip</strong> (⊘) melewati pemain berikutnya. <strong>Putar</strong> (⇄) membalik arah; jika hanya 2 pemain, berarti pemain itu main lagi.</li>
       <li><strong>+2</strong>: pemain berikutnya menarik 2 kartu dan gilirannya dilewati. <strong>Wild +4</strong>: pilih warna, pemain berikutnya menarik 4 kartu dan dilewati.</li>
       <li>Tidak punya kartu cocok? Tekan <strong>Tarik Kartu</strong>. Kalau kartu tarikan cocok, kamu boleh langsung memainkannya atau menekan <strong>Lewati</strong>; kalau tidak cocok, giliran otomatis lewat. Boleh juga menarik walau punya kartu cocok.</li>
+      <li><strong>UNO!</strong> Saat kartumu tinggal 1, tekan tombol <strong>UNO!</strong> untuk aman. Tidak ada pengumuman otomatis — kalau kamu lupa, pemain lain bisa menekan tombol UNO! dan kamu dihukum menarik <strong>3 kartu</strong>. Pantau jumlah kartu lawan!</li>
       <li><strong>Poin kartu sisa</strong> (diberikan ke pemenang putaran): angka = nilainya, Skip/Putar/+2 = 20, Wild & Wild +4 = 50.</li>
-      <li>Deck habis? Kartu buangan dikocok ulang jadi deck baru (kartu atas tetap di meja).</li>
+      <li><strong>Deck tidak pernah habis:</strong> saat kartu tarik habis, kartu buangan (kecuali kartu atas) dikocok ulang jadi deck baru; jika masih kurang, deck baru langsung disiapkan.</li>
     </ul>`,
   });
 }
@@ -410,7 +454,7 @@ export function openResults(ctx) {
         ? handCards
             .map(
               (card) =>
-                `<div class="card mini uno-card uno-${colorKeyOf(card)}"><span class="u-main">${cardLabel(card)}</span></div>`
+                `<div class="card mini uno-card uno-${colorKeyOf(card)}${cardKindClass(card)}">${faceHtml(card)}</div>`
             )
             .join('')
         : `<span class="none">${isWinner ? 'Habis! 🎉' : 'Tidak ada kartu'}</span>`;
