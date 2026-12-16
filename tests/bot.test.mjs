@@ -5,7 +5,7 @@ import { chooseBotAction } from '../js/bot.js';
 
 function makeState(overrides = {}) {
   const table = {};
-  for (const s of SUITS) table[s] = { opened: false, low: 7, high: 7, lowClosed: false, highClosed: false };
+  for (const s of SUITS) table[s] = { opened: false, low: 7, high: 7, lowClosed: false, highClosed: false, closed: false };
   if (overrides.table) for (const s of Object.keys(overrides.table)) table[s] = { ...table[s], ...overrides.table[s] };
   const players = overrides.players || [{ id: 'p1', name: 'A' }, { id: 'p2', name: 'B' }];
   const hands = {};
