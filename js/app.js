@@ -532,6 +532,11 @@ function renderGame() {
   if (brandEl) brandEl.innerHTML = `<span class="spade">${escapeHtml(app.game.meta.icon)}</span> ${escapeHtml(app.game.meta.title.toUpperCase())}`;
   const key = app.game.resultsKey(view);
   $('btn-results').classList.toggle('hidden', !key);
+  const unoBtn = $('btn-uno');
+  if (unoBtn) {
+    unoBtn.classList.add('hidden');
+    unoBtn.classList.remove('catch');
+  }
   app.game.render(buildCtx());
 }
 
@@ -1321,6 +1326,7 @@ function bindEvents() {
     if (app.view && app.game && typeof app.game.openResults === 'function') app.game.openResults(buildCtx());
   });
   $('btn-pass').addEventListener('click', () => dispatchAction({ type: 'pass' }));
+  $('btn-uno').addEventListener('click', () => dispatchAction({ type: 'callUno' }));
 
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && isModalOpen() && app.modalDismissible) closeModal();
