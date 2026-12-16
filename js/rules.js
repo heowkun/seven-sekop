@@ -51,6 +51,8 @@ export function shuffle(cards, rng = Math.random) {
 
 export function cardPoints(card, aceMode) {
   const rank = cardRank(card);
+  // Enam dan delapan memberi penalti tetap 50 poin saat menjadi kartu mati.
+  if (rank === 6 || rank === 8) return 50;
   if (rank === 14) return aceMode === 'high' ? 15 : 1;
   return rank;
 }
