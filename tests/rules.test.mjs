@@ -18,7 +18,7 @@ import {
 
 function makeState(overrides = {}) {
   const table = {};
-  for (const s of SUITS) table[s] = { opened: false, low: 7, high: 7, lowClosed: false, highClosed: false };
+  for (const s of SUITS) table[s] = { opened: false, low: 7, high: 7, lowClosed: false, highClosed: false, closed: false };
   if (overrides.table) for (const s of Object.keys(overrides.table)) table[s] = { ...table[s], ...overrides.table[s] };
   const players = overrides.players || [{ id: 'p1', name: 'A' }, { id: 'p2', name: 'B' }];
   const hands = { p1: [], p2: [], p3: [], p4: [] };
@@ -157,35 +157,39 @@ test('kartu mati memblokir deret secara alami', () => {
   assert.equal(playCard(state, 'p2', 'S10').ok, false);
 });
 
-test('As di atas nilai 15 dan mengunci konvensi atas, sisi bawah tetap bisa jalan', () => {
+test('As di atas nilai 15 dan menutup seluruh suit (sisa kartu jadi mati)', () => {
   const state = makeState({
-    table: { S: { opened: true, low: 2, high: 13 } },
-    hands: { p1: ['SA'], p2: ['S4'] },
+    table: { S: { opened: true, low: 5, high: 13 } },
+    hands: { p1: ['SA', 'S4'], p2: ['S6', 'S8', 'C3'] },
     turn: 'p1',
   });
-  assert.deepEqual(playOptionsForCard(state, 'SA').sort(), ['high', 'low']);
-  assert.equal(playCard(state, 'p1', 'SA').ok, false);
+  assert.deepEqual(playOptionsForCard(state, 'SA'), ['high']);
   assert.equal(playCard(state, 'p1', 'SA', 'high').ok, true);
   assert.equal(state.aceMode, 'high');
   assert.equal(state.table.S.high, 14);
   assert.equal(state.table.S.highClosed, true);
-  assert.equal(state.table.S.lowClosed, false);
+  assert.equal(state.table.S.closed, true);
   assert.equal(cardPoints('SA', state.aceMode), 15);
-  const state2 = makeState({
-    table: { S: { opened: true, low: 5, high: 13 } },
-    hands: { p1: ['SA'], p2: ['S4'] },
-    turn: 'p1',
-  });
-  assert.deepEqual(playOptionsForCard(state2, 'SA'), ['high']);
-  assert.equal(playCard(state2, 'p1', 'SA', 'high').ok, true);
-  assert.equal(state2.table.S.highClosed, true);
-  assert.equal(state2.turn, 'p2');
-  assert.deepEqual(legalMoves(state2, 'p2').plays, [{ card: 'S4', aceSide: null }]);
-  const state3 = makeState({ table: { H: { opened: true, low: 2, high: 13 } }, hands: { p2: ['HA'] }, aceMode: 'high', turn: 'p2' });
+  assert.deepEqual(playOptionsForCard(state, 'S4'), []);
+  assert.deepEqual(playOptionsForCard(state, 'C3'), []);
+  assert.equal(state.turn, 'p2');
+  const p2Moves = legalMoves(state, 'p2');
+  assert.equal(p2Moves.plays.length, 0);
+  assert.ok(p2Moves.discards.includes('S6'));
+  assert.ok(p2Moves.discards.includes('S8'));
+  assert.ok(p2Moves.discards.includes('C3'));
+  state.turn = 'p1';
+  assert.ok(legalMoves(state, 'p1').discards.includes('S4'));
+  assert.equal(discardCard(state, 'p1', 'S4').ok, true);
+  assert.deepEqual(state.dead.p1, ['S4']);
+  const state3 = makeState({ table: { H: { opened: true, low: 2, high: 13 } }, hands: { p2: ['HA', 'H3'] }, aceMode: 'high', turn: 'p2' });
   assert.deepEqual(playOptionsForCard(state3, 'HA'), ['high']);
+  assert.equal(playCard(state3, 'p2', 'HA', 'high').ok, true);
+  assert.equal(state3.table.H.closed, true);
+  assert.deepEqual(playOptionsForCard(state3, 'H3'), []);
 });
 
-test('As di bawah nilai 1 dan mengunci konvensi bawah', () => {
+test('As di bawah nilai 1 dan menutup seluruh suit', () => {
   const state = makeState({
     table: { S: { opened: true, low: 2, high: 13 } },
     hands: { p1: ['SA'], p2: ['HA'] },
@@ -195,11 +199,14 @@ test('As di bawah nilai 1 dan mengunci konvensi bawah', () => {
   assert.equal(state.aceMode, 'low');
   assert.equal(state.table.S.low, 1);
   assert.equal(state.table.S.lowClosed, true);
-  assert.equal(state.table.S.highClosed, false);
+  assert.equal(state.table.S.closed, true);
   assert.equal(cardPoints('SA', state.aceMode), 1);
-  state.table.H = { opened: true, low: 2, high: 13, lowClosed: false, highClosed: false };
+  state.table.H = { opened: true, low: 2, high: 13, lowClosed: false, highClosed: false, closed: false };
   state.turn = 'p2';
   assert.deepEqual(playOptionsForCard(state, 'HA'), ['low']);
+  assert.equal(playCard(state, 'p2', 'HA', 'low').ok, true);
+  assert.equal(state.table.H.low, 1);
+  assert.equal(state.table.H.closed, true);
 });
 
 test('As mati tanpa konvensi bernilai 1', () => {
