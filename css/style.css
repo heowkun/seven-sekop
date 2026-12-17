@@ -1692,7 +1692,7 @@ input {
   align-items: center;
   gap: 1px;
   font-weight: 800;
-  color: var(--ink);
+  color: #2b2114;
   background: linear-gradient(150deg, #fffdf5, #efe5cf);
   border-radius: 5px;
   padding: 1px 5px;
@@ -3753,6 +3753,46 @@ input {
     filter: drop-shadow(0 0 16px rgba(246, 217, 150, 0.85));
     transform: scale(1.06);
   }
+}
+
+.k41-pile-take {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+.k41-pile-take:hover {
+  transform: translateY(-4px) scale(1.02);
+  filter: drop-shadow(0 0 14px rgba(246, 217, 150, 0.55));
+}
+
+.k41-pile-take:active {
+  transform: translateY(-1px) scale(0.99);
+}
+
+.k41-pile-take:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 4px;
+}
+
+.k41-discard.takeable .k41-pile-card {
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.44), 0 0 0 2px rgba(246, 217, 150, 0.55), 0 0 18px rgba(246, 217, 150, 0.28);
+}
+
+.k41-discard.takeable .k41-pile-label {
+  color: var(--gold-bright);
+}
+
+.k41-take-btn .card-inline {
+  margin-left: 4px;
 }
 
 .k41-sparks {
