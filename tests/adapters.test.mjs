@@ -6,6 +6,7 @@ import * as uno from '../js/games/uno.js';
 import * as ludo from '../js/games/ludo.js';
 import * as truf from '../js/games/truf.js';
 import * as kartu41 from '../js/games/kartu41.js';
+import * as tebakKata from '../js/games/tebak-kata.js';
 import { viewForPlayer, playCard } from '../js/rules.js';
 import { isRoyalRank, playingCardFaceHtml } from '../js/card-art.js';
 
@@ -29,8 +30,8 @@ const REQUIRED = [
 
 test('registry game: default Seven Sekop, id unik, kontrak adapter lengkap', () => {
   assert.equal(DEFAULT_GAME_ID, 'seven-sekop');
-  assert.equal(GAME_LIST.length, 5);
-  assert.deepEqual(Object.keys(GAMES).sort(), ['kartu41', 'ludo', 'seven-sekop', 'truf', 'uno']);
+  assert.equal(GAME_LIST.length, 6);
+  assert.deepEqual(Object.keys(GAMES).sort(), ['kartu41', 'ludo', 'seven-sekop', 'tebak-kata', 'truf', 'uno']);
   const ids = new Set();
   for (const game of GAME_LIST) {
     const { meta } = game;
@@ -295,6 +296,95 @@ test('adapter Kartu 41: settings, state, view, aksi, bot, dan reset', () => {
   assert.equal(state.phase, 'playing');
   assert.equal(state.round, 1);
   assert.equal(state.players.every((p) => p.score === 0), true);
+});
+
+test('adapter Tebak Kata: settings, state, view, aksi, timer, bot, dan reset', () => {
+  assert.deepEqual(tebakKata.defaultSettings(), { target: 300, duration: 45 });
+  assert.deepEqual(tebakKata.normalizeSettings({ target: 10, duration: 45 }), { target: 50, duration: 45 });
+  assert.deepEqual(tebakKata.normalizeSettings({ target: 9999, duration: 99 }), { target: 1000, duration: 45 });
+  assert.deepEqual(tebakKata.normalizeSettings({}), { target: 300, duration: 45 });
+  assert.equal(tebakKata.meta.id, 'tebak-kata');
+  assert.equal(tebakKata.meta.minPlayers, 2);
+  assert.equal(tebakKata.meta.maxPlayers, 6);
+
+  const players = [1, 2, 3].map((i) => ({ id: 'p' + i, name: 'P' + i, isBot: i > 1 }));
+  const state = tebakKata.createState(players, { target: 100, duration: 30 }, () => 0.5);
+  assert.equal(state.target, 100);
+  assert.equal(state.durationMs, 30000);
+  assert.equal(state.phase, 'playing');
+  assert.ok(state.word && state.scrambled && state.clue);
+  assert.notEqual(state.scrambled, state.word);
+
+  const view = tebakKata.viewForPlayer(state, 'p1', {
+    connected: { p1: true, p2: true, p3: false },
+    extra: { code: 'KATA', hostId: 'p1', gameId: 'tebak-kata' },
+  });
+  assert.equal(view.myId, 'p1');
+  assert.equal(view.code, 'KATA');
+  assert.equal(view.gameId, 'tebak-kata');
+  assert.equal(view.word, null);
+  assert.equal(view.wordLength, state.word.length);
+  assert.equal(view.players.find((p) => p.id === 'p3').connected, false);
+  assert.equal(tebakKata.resultsKey(view), null);
+
+  assert.equal(tebakKata.handleAction(state, 'p1', { type: 'nope' }).ok, false);
+  assert.equal(tebakKata.handleAction(state, 'p1', null).ok, false);
+  const timer = tebakKata.nextTimer(state);
+  assert.ok(timer && timer.ms > 0 && timer.ms <= 30000);
+  assert.deepEqual(timer.action, { type: 'timeout' });
+  assert.equal(tebakKata.nextBotTurn(state, () => true), 'p2');
+  assert.ok(tebakKata.botDelayMs(state) > 0);
+  assert.equal(tebakKata.botAction(state, 'p2').type, 'guess');
+
+  assert.equal(tebakKata.handleAction(state, 'p1', { type: 'guess', text: 'ZZZZ' }).ok, true);
+  assert.equal(state.phase, 'playing');
+  assert.equal(tebakKata.handleAction(state, 'p1', { type: 'guess', text: state.word }).ok, false);
+  assert.equal(tebakKata.viewForPlayer(state, 'p1', {}).myStatus, 'wrong');
+
+  const botRes = tebakKata.handleAction(state, 'p2', tebakKata.botAction(state, 'p2'));
+  assert.equal(botRes.ok, true);
+  assert.equal(botRes.correct, true);
+  assert.equal(state.phase, 'roundEnd');
+  const doneView = tebakKata.viewForPlayer(state, 'p1', { extra: { code: 'KATA', hostId: 'p1', gameId: 'tebak-kata' } });
+  assert.equal(doneView.word, state.word);
+  assert.equal(doneView.myStatus, 'wrong');
+  assert.ok(tebakKata.resultsKey(doneView));
+  assert.equal(tebakKata.nextTimer(state), null);
+  assert.equal(tebakKata.nextBotTurn(state, () => true), null);
+  assert.equal(tebakKata.botDelayMs(state), 850);
+
+  assert.equal(tebakKata.nextRound(state).ok, true);
+  assert.equal(state.phase, 'playing');
+  assert.equal(state.round, 2);
+  assert.ok(tebakKata.nextTimer(state).ms > 0);
+  assert.equal(tebakKata.handleAction(state, 'p1', { type: 'timeout' }).ok, true);
+  assert.equal(state.lastRound.reason, 'timeout');
+  assert.equal(state.players.find((p) => p.id === 'p1').score, 0);
+  assert.ok(state.players.find((p) => p.id === 'p2').score > 0);
+
+  let guard = 0;
+  while (state.phase !== 'gameEnd' && guard < 60) {
+    guard += 1;
+    if (state.phase === 'roundEnd') {
+      assert.equal(tebakKata.nextRound(state).ok, true);
+      continue;
+    }
+    const res = tebakKata.handleAction(state, 'p1', { type: 'guess', text: ' ' + state.word.toLowerCase() + ' ' });
+    assert.equal(res.ok, true);
+    assert.equal(res.correct, true);
+  }
+  assert.equal(guard < 60, true, 'simulasi adapter Tebak Kata tidak selesai');
+  assert.equal(state.phase, 'gameEnd');
+  assert.ok(tebakKata.resultsKey(tebakKata.viewForPlayer(state, 'p1', {})));
+  assert.equal(tebakKata.handleAction(state, 'p2', { type: 'timeout' }).ok, false);
+  assert.equal(tebakKata.nextRound(state).ok, false);
+
+  const resetRes = tebakKata.reset(state);
+  assert.equal(resetRes.ok, true);
+  assert.equal(state.phase, 'playing');
+  assert.equal(state.round, 1);
+  assert.equal(state.players.every((p) => p.score === 0), true);
+  assert.ok(tebakKata.nextTimer(state).ms > 0);
 });
 
 test('engine 7S tetap kompatibel dengan adapter', () => {
