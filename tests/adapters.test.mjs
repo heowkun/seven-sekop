@@ -247,13 +247,28 @@ test('adapter Kartu 41: settings, state, view, aksi, bot, dan reset', () => {
   assert.equal(kartu41.handleAction(state, 'p1', null).ok, false);
   assert.equal(kartu41.handleAction(state, 'p2', { type: 'draw' }).ok, false);
   assert.equal(kartu41.handleAction(state, 'p1', { type: 'discard', card: view.hand[0] }).ok, false);
+  assert.equal(view.canTakeDiscard, true);
   assert.equal(kartu41.handleAction(state, 'p1', { type: 'draw' }).ok, true);
   const drawnView = kartu41.viewForPlayer(state, 'p1', {});
   assert.equal(drawnView.drawn, true);
+  assert.equal(drawnView.drawnFrom, 'deck');
   assert.equal(drawnView.hand.length, 5);
   const discardCard = drawnView.hand[drawnView.hand.length - 1];
   const discardRes = kartu41.handleAction(state, 'p1', { type: 'discard', card: discardCard });
   assert.equal(discardRes.ok, true);
+  assert.equal(state.turn, 'p2');
+
+  const p2View = kartu41.viewForPlayer(state, 'p2', {});
+  assert.equal(p2View.canTakeDiscard, true);
+  assert.equal(p2View.top, discardCard);
+  assert.equal(kartu41.handleAction(state, 'p2', { type: 'takeDiscard' }).ok, true);
+  const p2Drawn = kartu41.viewForPlayer(state, 'p2', {});
+  assert.equal(p2Drawn.drawn, true);
+  assert.equal(p2Drawn.drawnFrom, 'discard');
+  assert.equal(p2Drawn.drawnCard, discardCard);
+  assert.equal(p2Drawn.hand.length, 5);
+  assert.equal(kartu41.handleAction(state, 'p2', { type: 'discard', card: discardCard }).ok, true);
+  assert.equal(state.turn, 'p3');
   assert.equal(kartu41.botDelayMs(state, { type: 'draw' }) > 0, true);
   assert.equal(kartu41.botDelayMs(state, { type: 'discard' }) > 0, true);
 
