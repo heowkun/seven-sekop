@@ -47,6 +47,7 @@ const app = {
   guestConn: null,
   guestAttempt: null,
   botTimer: null,
+  gameTimer: null,
   actionPending: false,
   resultsShownKey: null,
   modalDismissible: true,
@@ -240,9 +241,17 @@ function startHostKeepalive() {
   app.keepaliveTimer = setInterval(ensureHostConnected, 15000);
 }
 
+function clearGameTimer() {
+  if (app.gameTimer) {
+    clearTimeout(app.gameTimer);
+    app.gameTimer = null;
+  }
+}
+
 function setGame(gameId) {
   const game = GAMES[gameId];
   if (!game) return false;
+  clearGameTimer();
   if (app.game && app.game !== game && typeof app.game.resetViewState === 'function') app.game.resetViewState();
   app.gameId = game.meta.id;
   app.game = game;
@@ -255,6 +264,7 @@ function resetRoomState() {
     clearTimeout(app.botTimer);
     app.botTimer = null;
   }
+  clearGameTimer();
   cleanupConnection();
   hideNetOverlay();
   if (app.game && typeof app.game.resetViewState === 'function') app.game.resetViewState();
@@ -561,6 +571,7 @@ function switchGame(gameId) {
       app.hostConnected.delete(pid);
     }
   }
+  clearGameTimer();
   if (typeof app.game.resetViewState === 'function') app.game.resetViewState();
   app.gameId = game.meta.id;
   app.game = game;
@@ -601,6 +612,20 @@ function scheduleBotTurn(delayMs = BOT_DELAY_MS) {
     if (!action) return;
     handleAction(activeBot, action);
   }, delayMs);
+}
+
+function scheduleGameTimer() {
+  clearGameTimer();
+  if (app.role !== 'host' || !app.hostState) return;
+  if (typeof app.game.nextTimer !== 'function') return;
+  const state = app.hostState;
+  const next = app.game.nextTimer(state);
+  if (!next || !Number.isFinite(next.ms)) return;
+  app.gameTimer = setTimeout(() => {
+    app.gameTimer = null;
+    if (app.role !== 'host' || app.hostState !== state) return;
+    handleAction(app.hostId, next.action || { type: 'timeout' });
+  }, Math.max(0, next.ms));
 }
 
 function buildCtx() {
@@ -783,6 +808,9 @@ function handleAction(playerId, action) {
   } else if (action.type === 'reset') {
     if (playerId !== app.hostId || state.phase !== 'gameEnd') return;
     result = app.game.reset(state);
+  } else if (action.type === 'timeout') {
+    if (playerId !== app.hostId) return;
+    result = app.game.handleAction(state, playerId, action);
   } else {
     result = app.game.handleAction(state, playerId, action);
   }
@@ -800,6 +828,7 @@ function handleAction(playerId, action) {
   if (action.type === 'nextRound' || action.type === 'reset') maybeShowResults();
   const nextDelay = typeof app.game.botDelayMs === 'function' ? app.game.botDelayMs(state, action, result) : BOT_DELAY_MS;
   scheduleBotTurn(Number.isFinite(nextDelay) ? nextDelay : BOT_DELAY_MS);
+  scheduleGameTimer();
 }
 
 function dispatchAction(action) {
@@ -1108,7 +1137,9 @@ function hostStartGame() {
   app.resultsShownKey = null;
   if (typeof app.game.resetViewState === 'function') app.game.resetViewState();
   broadcastState();
-  scheduleBotTurn();
+  const startDelay = typeof app.game.botDelayMs === 'function' ? app.game.botDelayMs(app.hostState, { type: 'start' }, null) : BOT_DELAY_MS;
+  scheduleBotTurn(Number.isFinite(startDelay) ? startDelay : BOT_DELAY_MS);
+  scheduleGameTimer();
 }
 
 function renderLobby() {
