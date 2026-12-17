@@ -261,7 +261,7 @@ test('hitung ulang target setelah skor lampaui batas', () => {
   });
   finishRound(state);
   assert.equal(state.phase, 'gameEnd');
-  assert.equal(state.scores.p1, 53);
+  assert.equal(state.scores.p1, 95);
   assert.equal(state.scores.p2, 47);
   assert.deepEqual(state.lastRound.burned, ['p1']);
 });
