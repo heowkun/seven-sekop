@@ -239,13 +239,18 @@ function suitPanelHtml(view) {
 
 function renderStage(view, ctx, { newDiscardCard = null, slam = false, impact = false, knockPulse = false, myTurn = false } = {}) {
   const canDraw = myTurn && view.phase === 'playing' && !view.drawn;
+  const canTakeDiscard = !!(myTurn && view.phase === 'playing' && view.canTakeDiscard);
   const top = view.top;
   const pileClass = ['k41-pile', 'k41-discard'];
   if (knockPulse) pileClass.push('knock-pulse');
+  if (canTakeDiscard) pileClass.push('takeable');
   let pileHtml;
   if (top) {
     const extra = [slam ? 'slam' : '', newDiscardCard === top ? 'landed' : ''].filter(Boolean).join(' ');
-    pileHtml = playingCardHtml(top, extra);
+    const cardHtml = playingCardHtml(top, extra);
+    pileHtml = canTakeDiscard
+      ? `<button type="button" class="k41-pile-take" id="k41-take-pile" aria-label="Ambil kartu teratas buangan: ${cardText(top)}">${cardHtml}</button>`
+      : cardHtml;
   } else {
     pileHtml = '<div class="k41-empty-pile">Kosong</div>';
   }
@@ -254,8 +259,11 @@ function renderStage(view, ctx, { newDiscardCard = null, slam = false, impact = 
   const turnRed = view.turn === view.myId;
 
   const actions = [];
-  if (myTurn && view.phase === 'playing' && !view.drawn) {
+  if (canDraw) {
     actions.push('<button type="button" class="btn btn-primary" id="k41-draw-btn">Ambil Kartu</button>');
+    if (canTakeDiscard) {
+      actions.push(`<button type="button" class="btn btn-ghost k41-take-btn" id="k41-take-discard" aria-label="Ambil kartu teratas buangan: ${cardText(top)}">Ambil Buangan ${cardInline(top)}</button>`);
+    }
   }
   if (myTurn && view.phase === 'playing' && view.myScore === CARD41_TARGET) {
     actions.push('<button type="button" class="btn k41-knock-btn" id="k41-knock">Knock 41!</button>');
@@ -284,7 +292,7 @@ function renderStage(view, ctx, { newDiscardCard = null, slam = false, impact = 
       <div class="k41-pile ${pileClass.join(' ')}">
         <span class="k41-ripple" aria-hidden="true"></span>
         ${pileHtml}
-        <span class="k41-pile-label">Buangan${slam ? ' · dibanting!' : ''}</span>
+        <span class="k41-pile-label">${slam ? 'Buangan · dibanting!' : canTakeDiscard ? 'Buangan · bisa diambil' : 'Buangan'}</span>
       </div>
       ${suitPanelHtml(view)}
     </div>
@@ -361,7 +369,7 @@ export function render(ctx) {
       impact = true;
       knockPulse = true;
       playCardSlamSound({ strong: true });
-    } else if (eventEntry.type === 'draw') {
+    } else if (eventEntry.type === 'draw' || eventEntry.type === 'takeDiscard') {
       playCardDrawSound();
     }
     if (roundJustEnded) {
@@ -413,6 +421,14 @@ export function render(ctx) {
       ctx.dispatchAction({ type: 'draw' });
     });
   }
+  const takeDiscard = () => {
+    if (!myTurn || !view.canTakeDiscard || view.phase !== 'playing') return;
+    unlockAudio();
+    ctx.dispatchAction({ type: 'takeDiscard' });
+  };
+  tableEl.querySelectorAll('#k41-take-discard, #k41-take-pile').forEach((el) => {
+    el.addEventListener('click', takeDiscard);
+  });
   const knockBtn = tableEl.querySelector('#k41-knock');
   if (knockBtn) {
     knockBtn.addEventListener('click', () => {
@@ -441,7 +457,9 @@ export function render(ctx) {
     if (view.myScore === CARD41_TARGET) {
       hint.textContent = 'Skormu 41! Tekan Knock 41 untuk menang, atau ambil kartu dulu.';
     } else if (!view.drawn) {
-      hint.textContent = 'Giliranmu: ambil 1 kartu dari tumpukan.';
+      hint.textContent = view.canTakeDiscard
+        ? 'Giliranmu: ambil 1 kartu dari tumpukan, atau ambil kartu teratas buangan.'
+        : 'Giliranmu: ambil 1 kartu dari tumpukan.';
     } else {
       hint.textContent = 'Buang 1 kartu ke meja. Skor 41 langsung memenangkan putaran!';
     }
@@ -488,6 +506,7 @@ export function openHistory(ctx) {
       if (!entry || typeof entry !== 'object') return '';
       if (entry.type === 'round') return `Putaran ${entry.round} dimulai`;
       if (entry.type === 'draw') return `<b>${nameOfId(entry.playerId)}</b> mengambil 1 kartu dari tumpukan`;
+      if (entry.type === 'takeDiscard') return `<b>${nameOfId(entry.playerId)}</b> mengambil kartu teratas buangan ${cardInline(entry.card)}`;
       if (entry.type === 'discard') {
         const bonus = entry.fortyOne ? ' <b>(41!)</b>' : '';
         return `<b>${nameOfId(entry.playerId)}</b> membuang ${cardInline(entry.card)} · skor ${entry.score}${bonus}`;
@@ -521,6 +540,7 @@ export function openRules(ctx) {
     subtitle: 'Kumpulkan kartu satu kembang dengan nilai tertinggi, kejar 41!',
     bodyHtml: `<ul class="rules-modal-list">
       <li>Setiap pemain mendapat <strong>4 kartu</strong>. Di giliranmu, <strong>ambil 1 kartu</strong> dari tumpukan lalu <strong>buang 1 kartu</strong> ke meja.</li>
+      <li>Sebagai ganti mengambil dari tumpukan, kamu boleh <strong>mengambil kartu paling atas dari tumpukan buangan</strong> (hanya kartu teratas, bukan kartu di bawahnya) lalu membuang 1 kartu seperti biasa.</li>
       <li>Nilai kartu: <strong>As = 11</strong>, <strong>J / Q / K = 10</strong>, kartu angka (2–10) sesuai nilainya.</li>
       <li>Skor tangan dihitung dari <strong>total nilai satu kembang yang sama</strong> (♠ ♥ ♦ ♣), diambil yang tertinggi. Contoh: K♠ Q♠ J♠ A♠ = 10 + 10 + 10 + 11 = <strong>41</strong>.</li>
       <li>Jika skor tanganmu tepat <strong>41</strong>, kamu bisa menekan <strong>Knock 41</strong> (atau langsung menang saat membuang kartu hingga tersisa 41) dan putaran langsung selesai.</li>
