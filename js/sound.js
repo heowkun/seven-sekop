@@ -111,6 +111,58 @@ export function playCardPlaySound({ special = false } = {}) {
   }
 }
 
+export function playCardSlamSound({ strong = false } = {}) {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = getNoiseBuffer(ctx);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(strong ? 1150 : 1550, now);
+    filter.frequency.exponentialRampToValueAtTime(strong ? 480 : 680, now + 0.07);
+    filter.Q.setValueAtTime(1.15, now);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(strong ? 0.34 : 0.24, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+    src.connect(filter);
+    filter.connect(ng);
+    ng.connect(ctx.destination);
+    src.start(now);
+    src.stop(now + 0.09);
+
+    const thump = ctx.createOscillator();
+    thump.type = 'triangle';
+    thump.frequency.setValueAtTime(strong ? 185 : 155, now);
+    thump.frequency.exponentialRampToValueAtTime(strong ? 55 : 66, now + 0.07);
+    const tg = ctx.createGain();
+    tg.gain.setValueAtTime(strong ? 0.28 : 0.19, now);
+    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    thump.connect(tg);
+    tg.connect(ctx.destination);
+    thump.start(now);
+    thump.stop(now + 0.1);
+
+    const pings = strong ? [1568, 2093, 2637] : [1760, 2349];
+    pings.forEach((freq, i) => {
+      const t = now + 0.04 + i * 0.035;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(strong ? 0.055 : 0.035, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.1);
+    });
+  } catch (e) {
+    void e;
+  }
+}
+
 export function playCardDrawSound(count = 1) {
   const ctx = getAudioContext();
   if (!ctx) return;
