@@ -6,6 +6,7 @@ import {
   toggleMuted,
   unlockAudio,
   playCardPlaySound,
+  playCardSlamSound,
   playCardDrawSound,
   playCardDiscardSound,
   playPassSound,
@@ -23,6 +24,8 @@ test('modul suara aman dipanggil di lingkungan non-browser (Node)', () => {
     unlockAudio();
     playCardPlaySound();
     playCardPlaySound({ special: true });
+    playCardSlamSound();
+    playCardSlamSound({ strong: true });
     playCardDrawSound(1);
     playCardDrawSound(3);
     playCardDiscardSound();
