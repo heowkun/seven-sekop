@@ -5,6 +5,7 @@ import * as sevenSekop from '../js/games/seven-sekop.js';
 import * as uno from '../js/games/uno.js';
 import * as ludo from '../js/games/ludo.js';
 import * as truf from '../js/games/truf.js';
+import * as kartu41 from '../js/games/kartu41.js';
 import { viewForPlayer, playCard } from '../js/rules.js';
 import { isRoyalRank, playingCardFaceHtml } from '../js/card-art.js';
 
@@ -28,8 +29,8 @@ const REQUIRED = [
 
 test('registry game: default Seven Sekop, id unik, kontrak adapter lengkap', () => {
   assert.equal(DEFAULT_GAME_ID, 'seven-sekop');
-  assert.equal(GAME_LIST.length, 4);
-  assert.deepEqual(Object.keys(GAMES).sort(), ['ludo', 'seven-sekop', 'truf', 'uno']);
+  assert.equal(GAME_LIST.length, 5);
+  assert.deepEqual(Object.keys(GAMES).sort(), ['kartu41', 'ludo', 'seven-sekop', 'truf', 'uno']);
   const ids = new Set();
   for (const game of GAME_LIST) {
     const { meta } = game;
@@ -213,6 +214,72 @@ test('adapter Truf: settings, state, bid, trik, bot, dan reset', () => {
   const next = state.phase === 'roundEnd' ? truf.nextRound(state) : truf.reset(state);
   assert.equal(next.ok, true);
   assert.equal(state.phase, 'bidding');
+});
+
+test('adapter Kartu 41: settings, state, view, aksi, bot, dan reset', () => {
+  assert.deepEqual(kartu41.defaultSettings(), { target: 100 });
+  assert.deepEqual(kartu41.normalizeSettings({ target: 5 }), { target: 41 });
+  assert.deepEqual(kartu41.normalizeSettings({ target: 9999 }), { target: 1000 });
+  assert.deepEqual(kartu41.normalizeSettings({}), { target: 100 });
+  assert.equal(kartu41.meta.id, 'kartu41');
+  assert.equal(kartu41.meta.minPlayers, 2);
+  assert.equal(kartu41.meta.maxPlayers, 6);
+
+  const players = [1, 2, 3].map((i) => ({ id: 'p' + i, name: 'P' + i, isBot: i > 1 }));
+  const state = kartu41.createState(players, { target: 120 });
+  assert.equal(state.target, 120);
+  assert.equal(state.phase, 'playing');
+  assert.equal(state.turn, 'p1');
+
+  const view = kartu41.viewForPlayer(state, 'p1', {
+    connected: { p1: true, p2: true, p3: false },
+    extra: { code: 'KAR4', hostId: 'p1', gameId: 'kartu41' },
+  });
+  assert.equal(view.myId, 'p1');
+  assert.equal(view.code, 'KAR4');
+  assert.equal(view.gameId, 'kartu41');
+  assert.equal(view.hand.length, 4);
+  assert.equal(view.players.find((p) => p.id === 'p3').connected, false);
+  assert.equal('hands' in view, false);
+  assert.equal(kartu41.resultsKey(view), null);
+
+  assert.equal(kartu41.handleAction(state, 'p1', { type: 'nope' }).ok, false);
+  assert.equal(kartu41.handleAction(state, 'p1', null).ok, false);
+  assert.equal(kartu41.handleAction(state, 'p2', { type: 'draw' }).ok, false);
+  assert.equal(kartu41.handleAction(state, 'p1', { type: 'discard', card: view.hand[0] }).ok, false);
+  assert.equal(kartu41.handleAction(state, 'p1', { type: 'draw' }).ok, true);
+  const drawnView = kartu41.viewForPlayer(state, 'p1', {});
+  assert.equal(drawnView.drawn, true);
+  assert.equal(drawnView.hand.length, 5);
+  const discardCard = drawnView.hand[drawnView.hand.length - 1];
+  const discardRes = kartu41.handleAction(state, 'p1', { type: 'discard', card: discardCard });
+  assert.equal(discardRes.ok, true);
+  assert.equal(kartu41.botDelayMs(state, { type: 'draw' }) > 0, true);
+  assert.equal(kartu41.botDelayMs(state, { type: 'discard' }) > 0, true);
+
+  let guard = 0;
+  while (state.phase !== 'gameEnd' && guard < 20000) {
+    guard += 1;
+    if (state.phase === 'roundEnd') {
+      const next = kartu41.nextRound(state);
+      assert.equal(next.ok, true);
+      continue;
+    }
+    const actor = state.turn;
+    const action = kartu41.botAction(state, actor);
+    assert.ok(action && typeof action.type === 'string');
+    const res = kartu41.handleAction(state, actor, action);
+    assert.equal(res.ok, true, `aksi bot Kartu 41 gagal: ${JSON.stringify(action)} -> ${res.error || ''}`);
+  }
+  assert.equal(guard < 20000, true, 'simulasi bot adapter Kartu 41 tidak selesai');
+  assert.equal(state.phase, 'gameEnd');
+  const doneView = kartu41.viewForPlayer(state, 'p1', { extra: { code: 'KAR4', hostId: 'p1', gameId: 'kartu41' } });
+  assert.ok(kartu41.resultsKey(doneView));
+  const resetRes = kartu41.reset(state);
+  assert.equal(resetRes.ok, true);
+  assert.equal(state.phase, 'playing');
+  assert.equal(state.round, 1);
+  assert.equal(state.players.every((p) => p.score === 0), true);
 });
 
 test('engine 7S tetap kompatibel dengan adapter', () => {
