@@ -42,6 +42,7 @@ function makeState(overrides = {}) {
   state.lastRound = null;
   state.log = [];
   state.lastDraw = null;
+  state.lastDiscard = null;
   return Object.assign(state, overrides);
 }
 
@@ -122,6 +123,119 @@ test('alur giliran: ambil lalu buang, giliran berpindah, aksi ilegal ditolak', (
   assert.equal(kartu41Action(state, 'p3', { type: 'draw' }).ok, true);
   assert.equal(kartu41Action(state, 'p3', { type: 'discard', card: state.hands.p3[4] }).ok, true);
   assert.equal(state.turn, 'p1');
+});
+
+test('ambil kartu teratas buangan: pengganti ambil dari tumpukan, hanya kartu paling atas', () => {
+  const state = makeState({ discard: ['C10', 'D9'] });
+  const before = kartu41View(state, 'p1');
+  assert.equal(before.canTakeDiscard, true);
+  assert.equal(before.top, 'D9');
+  assert.equal(before.drawnFrom, null);
+  const beforeP2 = kartu41View(state, 'p2');
+  assert.equal(beforeP2.canTakeDiscard, false);
+  assert.equal(beforeP2.top, 'D9');
+  assert.equal('hands' in beforeP2, false);
+
+  assert.equal(kartu41Action(state, 'p2', { type: 'takeDiscard' }).ok, false);
+  assert.equal(kartu41Action(state, 'p1', { type: 'discard', card: 'S2' }).ok, false);
+
+  const res = kartu41Action(state, 'p1', { type: 'takeDiscard' });
+  assert.equal(res.ok, true);
+  assert.deepEqual(state.hands.p1, ['S2', 'S3', 'H4', 'H5', 'D9']);
+  assert.equal(state.drawn, true);
+  assert.deepEqual(state.discard, ['C10']);
+  assert.deepEqual(state.lastDraw, { playerId: 'p1', card: 'D9', from: 'discard' });
+  assert.equal(state.log[state.log.length - 1].type, 'takeDiscard');
+  assert.equal(state.log[state.log.length - 1].card, 'D9');
+  assert.equal(state.log[state.log.length - 1].playerId, 'p1');
+
+  const afterTake = kartu41View(state, 'p1');
+  assert.equal(afterTake.drawn, true);
+  assert.equal(afterTake.drawnCard, 'D9');
+  assert.equal(afterTake.drawnFrom, 'discard');
+  assert.equal(afterTake.hand.length, 5);
+  assert.equal(afterTake.top, 'C10');
+  assert.equal(afterTake.canTakeDiscard, false);
+  assert.equal(kartu41Action(state, 'p1', { type: 'takeDiscard' }).ok, false);
+  assert.equal(kartu41Action(state, 'p1', { type: 'draw' }).ok, false);
+  assert.equal(state.discard.length, 1);
+  assert.equal(state.hands.p1.length, 5);
+
+  assert.equal(kartu41Action(state, 'p1', { type: 'discard', card: 'D9' }).ok, true);
+  assert.deepEqual(state.discard, ['C10', 'D9']);
+  assert.deepEqual(state.lastDiscard, { playerId: 'p1', card: 'D9' });
+  assert.equal(state.turn, 'p2');
+  assert.equal(state.drawn, false);
+  assert.equal(kartu41View(state, 'p1').canTakeDiscard, false);
+  assert.equal(kartu41View(state, 'p2').canTakeDiscard, true);
+  assert.equal(kartu41View(state, 'p2').top, 'D9');
+
+  assert.equal(kartu41Action(state, 'p2', { type: 'takeDiscard' }).ok, true);
+  assert.equal(state.hands.p2[state.hands.p2.length - 1], 'D9');
+  assert.deepEqual(state.discard, ['C10']);
+  assert.equal(kartu41View(state, 'p2').drawnFrom, 'discard');
+});
+
+test('ambil buangan: tolak tumpukan kosong dan kartu buangan sendiri', () => {
+  const empty = makeState({ discard: [] });
+  assert.equal(kartu41View(empty, 'p1').canTakeDiscard, false);
+  const emptyRes = kartu41Action(empty, 'p1', { type: 'takeDiscard' });
+  assert.equal(emptyRes.ok, false);
+  assert.equal(empty.deck.length, 8);
+  assert.equal(empty.drawn, false);
+
+  const own = makeState({ discard: ['C10', 'D3'], lastDiscard: { playerId: 'p1', card: 'D3' } });
+  assert.equal(kartu41View(own, 'p1').canTakeDiscard, false);
+  assert.equal(kartu41View(own, 'p1').top, 'D3');
+  const ownRes = kartu41Action(own, 'p1', { type: 'takeDiscard' });
+  assert.equal(ownRes.ok, false);
+  assert.deepEqual(own.discard, ['C10', 'D3']);
+  assert.equal(kartu41View(own, 'p2').canTakeDiscard, false);
+  const nextTurn = { ...own, turn: 'p2' };
+  assert.equal(kartu41View(nextTurn, 'p1').canTakeDiscard, false);
+  assert.equal(kartu41View(nextTurn, 'p2').canTakeDiscard, true);
+});
+
+test('ambil kartu teratas buangan lalu membuang kartu lain hingga 41 → menang putaran', () => {
+  const state = makeState({
+    discard: ['C10', 'SA'],
+    hands: {
+      p1: ['SK', 'SQ', 'SJ', 'C2'],
+      p2: ['C2', 'C3', 'D4', 'D5'],
+      p3: ['S6', 'S7', 'H8', 'H9'],
+    },
+  });
+  assert.equal(kartu41Action(state, 'p1', { type: 'takeDiscard' }).ok, true);
+  assert.deepEqual(state.hands.p1, ['SK', 'SQ', 'SJ', 'C2', 'SA']);
+  const res = kartu41Action(state, 'p1', { type: 'discard', card: 'C2' });
+  assert.equal(res.ok, true);
+  assert.equal(res.roundEnded, true);
+  assert.equal(state.phase, 'roundEnd');
+  assert.equal(state.lastRound.reason, '41');
+  assert.equal(state.lastRound.knocker, 'p1');
+  assert.deepEqual(state.lastRound.winners, ['p1']);
+  assert.equal(state.lastRound.scores.p1, 41);
+});
+
+test('ambil buangan saat tumpukan kartu habis tidak mengakhiri putaran sebelum membuang', () => {
+  const state = makeState({
+    deck: [],
+    discard: ['C10', 'D9'],
+    hands: {
+      p1: ['S2', 'S3', 'H4', 'H5'],
+      p2: ['C2', 'C3', 'D4', 'D5'],
+      p3: ['S6', 'S7', 'H8', 'H9'],
+    },
+  });
+  assert.equal(kartu41Action(state, 'p1', { type: 'takeDiscard' }).ok, true);
+  assert.equal(state.phase, 'playing');
+  assert.equal(state.deck.length, 0);
+  const res = kartu41Action(state, 'p1', { type: 'discard', card: 'D9' });
+  assert.equal(res.ok, true);
+  assert.equal(res.roundEnded, true);
+  assert.equal(state.phase, 'roundEnd');
+  assert.equal(state.lastRound.reason, 'stockOut');
+  assert.equal(state.lastRound.scores.p1, 9);
 });
 
 test('membuang kartu hingga skor 41 langsung memenangkan putaran', () => {
@@ -285,6 +399,8 @@ test('view pemain menyembunyikan tangan lawan dan menampilkan skor kembang', () 
   assert.equal(view.top, 'C10');
   assert.equal(view.deckCount, 8);
   assert.equal(view.target, 100);
+  assert.equal(view.canTakeDiscard, true);
+  assert.equal(view.drawnFrom, null);
   assert.equal('hands' in view, false);
   const p2 = view.players.find((p) => p.id === 'p2');
   assert.equal(p2.connected, false);
@@ -299,7 +415,7 @@ test('bot: knock saat 41, ambil saat belum, buang kartu yang memaksimalkan skor'
   });
   assert.deepEqual(chooseKartu41BotAction(knockState, 'p1'), { type: 'knock' });
 
-  const drawState = makeState();
+  const drawState = makeState({ discard: ['C10', 'C4'] });
   assert.deepEqual(chooseKartu41BotAction(drawState, 'p1'), { type: 'draw' });
 
   const perfect = makeState({
@@ -313,6 +429,35 @@ test('bot: knock saat 41, ambil saat belum, buang kartu yang memaksimalkan skor'
     drawn: true,
   });
   assert.deepEqual(chooseKartu41BotAction(mixed, 'p1'), { type: 'discard', card: 'H2' });
+});
+
+test('bot: ambil buangan bila meningkatkan skor, selain itu ambil dari tumpukan', () => {
+  const take = makeState({
+    hands: { p1: ['SK', 'SQ', 'SJ', 'C2'], p2: ['C2', 'C3', 'D4', 'D5'], p3: ['S6', 'S7', 'H8', 'H9'] },
+    discard: ['C10', 'SA'],
+  });
+  assert.deepEqual(chooseKartu41BotAction(take, 'p1'), { type: 'takeDiscard' });
+  assert.equal(kartu41Action(take, 'p1', { type: 'takeDiscard' }).ok, true);
+  assert.deepEqual(chooseKartu41BotAction(take, 'p1'), { type: 'discard', card: 'C2' });
+
+  const draw = makeState({
+    hands: { p1: ['SK', 'SQ', 'SJ', 'C2'], p2: ['C2', 'C3', 'D4', 'D5'], p3: ['S6', 'S7', 'H8', 'H9'] },
+    discard: ['C10', 'H3'],
+  });
+  assert.deepEqual(chooseKartu41BotAction(draw, 'p1'), { type: 'draw' });
+
+  const knock = makeState({
+    hands: { p1: ['SK', 'SQ', 'SJ', 'SA'], p2: ['C2', 'C3', 'D4', 'D5'], p3: ['S6', 'S7', 'H8', 'H9'] },
+    discard: ['C10', 'HA'],
+  });
+  assert.deepEqual(chooseKartu41BotAction(knock, 'p1'), { type: 'knock' });
+
+  const own = makeState({
+    hands: { p1: ['SK', 'SQ', 'SJ', 'C2'], p2: ['C2', 'C3', 'D4', 'D5'], p3: ['S6', 'S7', 'H8', 'H9'] },
+    discard: ['C10', 'SA'],
+    lastDiscard: { playerId: 'p1', card: 'SA' },
+  });
+  assert.deepEqual(chooseKartu41BotAction(own, 'p1'), { type: 'draw' });
 });
 
 test('simulasi bot penuh 2–6 pemain sampai game selesai tanpa aksi ilegal', () => {
