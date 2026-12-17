@@ -50,6 +50,7 @@ function dealNewRound(state, rng) {
   state.discard = [deck.pop()];
   state.drawn = false;
   state.lastDraw = null;
+  state.lastDiscard = null;
 }
 
 export function createKartu41Match(players, target = 100, rng = Math.random) {
@@ -75,10 +76,18 @@ export function createKartu41Match(players, target = 100, rng = Math.random) {
     log: [],
     drawn: false,
     lastDraw: null,
+    lastDiscard: null,
     moveSeq: 0,
   };
   pushLog(state, { type: 'round', round: 1 });
   return state;
+}
+
+function canTakeDiscardTop(state, playerId) {
+  if (state.phase !== 'playing' || state.turn !== playerId) return false;
+  if (state.drawn || !state.discard.length) return false;
+  if (state.lastDiscard && state.lastDiscard.playerId === playerId) return false;
+  return true;
 }
 
 export function kartu41View(state, playerId, meta = {}) {
@@ -94,9 +103,11 @@ export function kartu41View(state, playerId, meta = {}) {
     suitScores: scoreBySuit(hand),
     myScore: score41(hand),
     drawnCard: state.drawn && state.lastDraw && state.lastDraw.playerId === playerId ? state.lastDraw.card : null,
+    drawnFrom: state.drawn && state.lastDraw && state.lastDraw.playerId === playerId ? state.lastDraw.from || 'deck' : null,
     top: state.discard.length ? state.discard[state.discard.length - 1] : null,
     deckCount: state.deck.length,
     drawn: !!state.drawn,
+    canTakeDiscard: canTakeDiscardTop(state, playerId),
     players: state.players.map((p) => ({
       id: p.id,
       name: p.name,
@@ -183,9 +194,25 @@ function drawKartu41(state, playerId) {
   const card = state.deck.pop();
   hand.push(card);
   state.drawn = true;
-  state.lastDraw = { playerId, card };
+  state.lastDraw = { playerId, card, from: 'deck' };
   bumpSeq(state);
   pushLog(state, { type: 'draw', playerId });
+  return { ok: true };
+}
+
+function takeDiscardKartu41(state, playerId) {
+  if (state.drawn) return { ok: false, error: 'Kamu sudah mengambil kartu. Buang satu kartu dulu.' };
+  if (!state.discard.length) return { ok: false, error: 'Tumpukan buangan kosong.' };
+  if (state.lastDiscard && state.lastDiscard.playerId === playerId) {
+    return { ok: false, error: 'Tidak bisa mengambil kartu buanganmu sendiri.' };
+  }
+  const hand = state.hands[playerId];
+  const card = state.discard.pop();
+  hand.push(card);
+  state.drawn = true;
+  state.lastDraw = { playerId, card, from: 'discard' };
+  bumpSeq(state);
+  pushLog(state, { type: 'takeDiscard', playerId, card });
   return { ok: true };
 }
 
@@ -196,6 +223,7 @@ function discardKartu41(state, playerId, card) {
   if (index < 0) return { ok: false, error: 'Kartu tidak ada di tanganmu.' };
   hand.splice(index, 1);
   state.discard.push(card);
+  state.lastDiscard = { playerId, card };
   state.drawn = false;
   const score = score41(hand);
   bumpSeq(state);
@@ -236,6 +264,7 @@ export function kartu41Action(state, playerId, action) {
   if (state.turn !== playerId) return { ok: false, error: 'Bukan giliranmu.' };
   if (!state.hands[playerId]) return { ok: false, error: 'Pemain tidak ditemukan.' };
   if (action.type === 'draw') return drawKartu41(state, playerId);
+  if (action.type === 'takeDiscard') return takeDiscardKartu41(state, playerId);
   if (action.type === 'discard') return discardKartu41(state, playerId, action.card);
   if (action.type === 'knock') return knockKartu41(state, playerId);
   return { ok: false, error: 'Aksi tidak dikenal.' };
