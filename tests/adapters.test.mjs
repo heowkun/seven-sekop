@@ -81,10 +81,13 @@ test('adapter Seven Sekop: settings, state, view, dan hasil', () => {
 });
 
 test('adapter Kartu Warna: settings, state, view, dan aksi', () => {
-  assert.deepEqual(uno.defaultSettings(), { target: 500 });
-  assert.deepEqual(uno.normalizeSettings({ target: 1 }), { target: 50 });
-  assert.deepEqual(uno.normalizeSettings({ target: 99999 }), { target: 2000 });
-  assert.deepEqual(uno.normalizeSettings({}), { target: 500 });
+  assert.deepEqual(uno.defaultSettings(), { target: 500, ruleset: 'classic' });
+  assert.deepEqual(uno.normalizeSettings({ target: 1 }), { target: 50, ruleset: 'classic' });
+  assert.deepEqual(uno.normalizeSettings({ target: 99999, ruleset: 'noMercy' }), { target: 2000, ruleset: 'noMercy' });
+  assert.deepEqual(uno.normalizeSettings({ ruleset: 'ngawur' }), { target: 500, ruleset: 'classic' });
+  assert.deepEqual(uno.normalizeSettings({}), { target: 500, ruleset: 'classic' });
+  assert.equal(uno.meta.minPlayers, 2);
+  assert.equal(uno.meta.maxPlayers, Infinity);
 
   const players = [1, 2, 3].map((i) => ({ id: 'p' + i, name: 'P' + i, isBot: i > 1 }));
   const state = uno.createState(players, { target: 300 });
@@ -119,6 +122,82 @@ test('adapter Kartu Warna: settings, state, view, dan aksi', () => {
   const next = state.phase === 'roundEnd' ? uno.nextRound(state) : uno.reset(state);
   assert.equal(next.ok, true);
   assert.equal(state.phase, 'playing');
+  assert.equal(state.ruleset, 'classic');
+});
+
+test('adapter Kartu Warna: mode No Mercy, unlimited pemain, swapWith, takeDraw, dan roundEnd', () => {
+  const players = Array.from({ length: 8 }, (_, i) => ({ id: 'p' + (i + 1), name: 'P' + (i + 1), isBot: i > 0 }));
+  const state = uno.createState(players, { target: 250, ruleset: 'noMercy' });
+  assert.equal(state.target, 250);
+  assert.equal(state.ruleset, 'noMercy');
+  assert.equal(state.phase, 'playing');
+  assert.equal(state.players.length, 8);
+  for (const p of players) assert.equal(state.hands[p.id].length, 7);
+  assert.equal(state.discard.length, 1);
+  assert.equal(/^[RYGB][12345689]$/.test(state.discard[0]), true);
+
+  const view = uno.viewForPlayer(state, 'p1', { extra: { code: 'NMRC', hostId: 'p1', gameId: 'uno' } });
+  assert.equal(view.ruleset, 'noMercy');
+  assert.deepEqual(view.eliminated, []);
+  assert.equal(view.drawStack, null);
+  assert.equal(view.code, 'NMRC');
+
+  let guard = 0;
+  while (state.phase !== 'gameEnd' && guard < 60000) {
+    guard++;
+    if (state.phase === 'roundEnd') {
+      const nxt = uno.nextRound(state);
+      assert.equal(nxt.ok, true);
+      continue;
+    }
+    const actor = state.turn;
+    const action = uno.botAction(state, actor);
+    assert.ok(action && typeof action.type === 'string', `bot tidak punya aksi pada guard ${guard}`);
+    const res = uno.handleAction(state, actor, action);
+    assert.equal(res.ok, true, `aksi bot gagal: ${JSON.stringify(action)} -> ${res.error || ''}`);
+  }
+  assert.equal(guard < 60000, true, 'simulasi bot adapter No Mercy tidak selesai');
+  assert.equal(state.phase, 'gameEnd');
+  assert.equal(state.players.some((p) => uno.viewForPlayer(state, p.id, {}).ruleset === 'noMercy'), true);
+
+  const s2 = uno.createState(
+    [{ id: 'p1', name: 'A' }, { id: 'p2', name: 'B', isBot: true }],
+    { target: 500, ruleset: 'noMercy' },
+    () => 0.42
+  );
+  s2.hands.p1 = ['R7', 'G2'];
+  s2.hands.p2 = ['Y1', 'Y3'];
+  s2.discard = ['R5'];
+  s2.color = 'R';
+  s2.turn = 'p1';
+  assert.equal(uno.handleAction(s2, 'p1', { type: 'play', card: 'R7' }).ok, false);
+  assert.equal(uno.handleAction(s2, 'p1', { type: 'play', card: 'R7', swapWith: 'p1' }).ok, false);
+  const swapRes = uno.handleAction(s2, 'p1', { type: 'play', card: 'R7', swapWith: 'p2' });
+  assert.equal(swapRes.ok, true);
+  assert.deepEqual(s2.hands.p1, ['Y1', 'Y3']);
+  assert.deepEqual(s2.hands.p2, ['G2']);
+  assert.equal(s2.turn, 'p2');
+
+  s2.hands.p1 = ['R+2', 'G2'];
+  s2.hands.p2 = ['Y+4', 'G1'];
+  s2.discard = ['R5'];
+  s2.color = 'R';
+  s2.turn = 'p1';
+  s2.deck = ['B1', 'B2', 'B3', 'B4', 'B5', 'B6'];
+  assert.equal(uno.handleAction(s2, 'p1', { type: 'play', card: 'R+2' }).ok, true);
+  assert.equal(s2.turn, 'p2');
+  assert.equal(uno.handleAction(s2, 'p2', { type: 'play', card: 'G1' }).ok, false);
+  assert.equal(uno.handleAction(s2, 'p2', { type: 'play', card: 'Y+4' }).ok, true);
+  assert.equal(s2.drawStack.total, 6);
+  assert.equal(s2.turn, 'p1');
+  assert.equal(uno.handleAction(s2, 'p2', { type: 'pass' }).ok, false);
+  const take = uno.handleAction(s2, 'p1', { type: 'pass' });
+  assert.equal(take.ok, true);
+  assert.equal(take.drawn, 6);
+  assert.equal(s2.drawStack, null);
+  assert.equal(s2.hands.p1.length, 7);
+  assert.equal(s2.turn, 'p2');
+  assert.equal(s2.players.some((p) => p.id === 'p2'), true);
 });
 
 test('adapter Ludo: state, view, aksi, bot, dan reset', () => {
