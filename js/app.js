@@ -519,11 +519,17 @@ function nextPlayerId() {
   return 'p' + seq;
 }
 
+function isUnlimitedMax(max) {
+  return !Number.isFinite(max);
+}
+
 function addBots(count = 1) {
   if (app.role !== 'host' || app.hostState) return;
   const max = app.game.meta.maxPlayers;
+  const unlimited = isUnlimitedMax(max);
+  const safeCount = Math.max(1, Math.min(Number.isFinite(count) ? Math.floor(count) : 1, unlimited ? 32 : max));
   let added = 0;
-  while (added < count && app.hostPlayers.length < max) {
+  while (added < safeCount && (unlimited || app.hostPlayers.length < max)) {
     const id = nextPlayerId();
     const used = new Set(app.hostPlayers.map((p) => p.name));
     const name = BOT_NAMES.find((n) => !used.has(n)) || 'Bot ' + id.slice(1);
@@ -552,7 +558,7 @@ function switchGame(gameId) {
   const game = GAMES[gameId];
   if (!game || game.meta.id === app.gameId) return;
   const max = game.meta.maxPlayers;
-  if (app.hostPlayers.length > max) {
+  if (!isUnlimitedMax(max) && app.hostPlayers.length > max) {
     let excess = app.hostPlayers.length - max;
     const trimmed = [];
     for (let i = app.hostPlayers.length - 1; i >= 0 && excess > 0; i--) {
@@ -753,7 +759,7 @@ function handleJoin(conn, rawName, rawToken) {
     return;
   }
   const max = app.game.meta.maxPlayers;
-  if (app.hostPlayers.length >= max) {
+  if (!isUnlimitedMax(max) && app.hostPlayers.length >= max) {
     sendTo(conn, { type: 'error', message: `Kamar sudah penuh (maksimal ${max} pemain).` });
     setTimeout(() => {
       try {
@@ -1148,6 +1154,8 @@ function renderLobby() {
   const game = app.game;
   const max = game.meta.maxPlayers;
   const min = game.meta.minPlayers;
+  const unlimited = isUnlimitedMax(max);
+  const maxLabel = unlimited ? '∞' : max;
   const isHost = app.role === 'host';
   $('lobby-code').textContent = lobby.code;
   const link = buildInviteLink(lobby.code);
@@ -1163,12 +1171,12 @@ function renderLobby() {
         <span class="game-pick-name">${escapeHtml(g.meta.title)}</span>
         <span class="game-pick-sub">${escapeHtml(g.meta.tagline)}</span>
       </span>
-      <span class="game-pick-players">${g.meta.minPlayers}–${g.meta.maxPlayers} pemain</span>
+      <span class="game-pick-players">${isUnlimitedMax(g.meta.maxPlayers) ? `${g.meta.minPlayers}+ pemain` : `${g.meta.minPlayers}–${g.meta.maxPlayers} pemain`}</span>
     </button>`;
   }).join('');
 
   const total = lobby.players.length;
-  $('lobby-count').textContent = `${total}/${max}`;
+  $('lobby-count').textContent = unlimited ? `${total} pemain` : `${total}/${max}`;
   const container = $('lobby-players');
   container.innerHTML = '';
   lobby.players.forEach((p, index) => {
@@ -1193,11 +1201,19 @@ function renderLobby() {
       </div>`
     );
   });
-  for (let i = total; i < max; i++) {
+  if (unlimited) {
     if (isHost) {
       container.insertAdjacentHTML('beforeend', '<button type="button" class="lobby-player empty add-bot-slot" data-add-bot="1">+ Tambah Bot</button>');
     } else {
       container.insertAdjacentHTML('beforeend', '<div class="lobby-player empty">+ Menunggu pemain...</div>');
+    }
+  } else {
+    for (let i = total; i < max; i++) {
+      if (isHost) {
+        container.insertAdjacentHTML('beforeend', '<button type="button" class="lobby-player empty add-bot-slot" data-add-bot="1">+ Tambah Bot</button>');
+      } else {
+        container.insertAdjacentHTML('beforeend', '<div class="lobby-player empty">+ Menunggu pemain...</div>');
+      }
     }
   }
 
@@ -1209,20 +1225,29 @@ function renderLobby() {
   const startBtn = $('btn-start');
   const fillBtn = $('btn-fill-bots');
   const statusEl = $('lobby-status');
-  const missing = max - total;
+  const missing = unlimited ? null : max - total;
   if (isHost) {
     startBtn.classList.remove('hidden');
     startBtn.disabled = total < min;
-    fillBtn.classList.toggle('hidden', missing <= 0);
-    fillBtn.disabled = missing <= 0;
-    fillBtn.textContent = `Isi ${missing} Bot`;
+    if (unlimited) {
+      fillBtn.classList.remove('hidden');
+      fillBtn.disabled = false;
+      fillBtn.textContent = '+ Tambah Bot';
+    } else {
+      fillBtn.classList.toggle('hidden', missing <= 0);
+      fillBtn.disabled = missing <= 0;
+      fillBtn.textContent = `Isi ${missing} Bot`;
+    }
     if (total < min) statusEl.textContent = `Butuh minimal ${min} pemain. Tambah bot atau bagikan link undangan ke temanmu.`;
+    else if (unlimited) statusEl.textContent = `${total} pemain siap. Kamu bisa mulai sekarang, tambah bot, atau tunggu teman bergabung — jumlah pemain tidak dibatasi.`;
     else if (total < max) statusEl.textContent = `${total} pemain siap. Kamu bisa mulai sekarang, tambah bot, atau tunggu teman bergabung.`;
     else statusEl.textContent = `Kamar penuh (${max} pemain). Siap dimulai!`;
   } else {
     startBtn.classList.add('hidden');
     fillBtn.classList.add('hidden');
-    statusEl.textContent = `Menunggu host memulai permainan... (${total}/${max} pemain)`;
+    statusEl.textContent = unlimited
+      ? `Menunggu host memulai permainan... (${total} pemain, tanpa batas)`
+      : `Menunggu host memulai permainan... (${total}/${max} pemain)`;
   }
 }
 
@@ -1536,7 +1561,10 @@ function bindEvents() {
   });
 
   $('btn-start').addEventListener('click', hostStartGame);
-  $('btn-fill-bots').addEventListener('click', () => addBots(app.game.meta.maxPlayers - app.hostPlayers.length));
+  $('btn-fill-bots').addEventListener('click', () => {
+    const max = app.game.meta.maxPlayers;
+    addBots(isUnlimitedMax(max) ? 1 : max - app.hostPlayers.length);
+  });
   $('lobby-players').addEventListener('click', (event) => {
     if (app.role !== 'host') return;
     const addBtn = event.target.closest('[data-add-bot]');
