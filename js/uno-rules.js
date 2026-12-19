@@ -1,12 +1,31 @@
 export const COLORS = ['R', 'Y', 'G', 'B'];
 export const COLOR_NAMES = { R: 'Merah', Y: 'Kuning', G: 'Hijau', B: 'Biru' };
 export const COLOR_SYMBOLS = { R: '●', Y: '●', G: '●', B: '●' };
+export const UNO_RULESETS = ['classic', 'noMercy'];
+export const MERCY_LIMIT = 25;
+export const MERCY_BONUS = 250;
 
-const VALUE_ORDER = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'X', 'V', '+2'];
+export function normalizeUnoRuleset(value) {
+  return value === 'noMercy' ? 'noMercy' : 'classic';
+}
+
 const ACTION_VALUES = ['X', 'V', '+2'];
+const NO_MERCY_ACTION_VALUES = ['X', 'V', '+2', 'D'];
+const NO_MERCY_EXTRA_VALUES = ['+4', 'E'];
+const WILD_CODES = ['W', 'W+4', 'WR4', 'W+6', 'W+10', 'WRO'];
 
-export function makeUnoDeck() {
+export function makeUnoDeck(ruleset = 'classic') {
   const deck = [];
+  if (ruleset === 'noMercy') {
+    for (const color of COLORS) {
+      for (let n = 0; n <= 9; n++) deck.push(color + n, color + n);
+      for (const v of NO_MERCY_ACTION_VALUES) deck.push(color + v, color + v, color + v);
+      for (const v of NO_MERCY_EXTRA_VALUES) deck.push(color + v, color + v);
+    }
+    for (let i = 0; i < 8; i++) deck.push('WR4', 'WRO');
+    for (let i = 0; i < 4; i++) deck.push('W+6', 'W+10');
+    return deck;
+  }
   for (const color of COLORS) {
     deck.push(color + '0');
     for (let n = 1; n <= 9; n++) {
@@ -21,30 +40,49 @@ export function makeUnoDeck() {
 }
 
 export function isWild(card) {
-  return card === 'W' || card === 'W+4';
+  return WILD_CODES.includes(card);
 }
 
 export function cardColor(card) {
-  return card[0];
+  return isWild(card) ? 'W' : card[0];
 }
 
 export function cardValue(card) {
-  return isWild(card) ? (card === 'W' ? 'W' : '+4') : card.slice(1);
+  if (!isWild(card)) return card.slice(1);
+  if (card === 'W') return 'W';
+  if (card === 'W+4' || card === 'WR4') return '+4';
+  if (card === 'W+6') return '+6';
+  if (card === 'W+10') return '+10';
+  return 'W';
+}
+
+export function drawValue(card) {
+  if (card === 'WR4') return 4;
+  const match = /\+(\d+)$/.exec(card || '');
+  return match ? Number(match[1]) : 0;
 }
 
 export function cardLabel(card) {
-  if (card === 'W') return 'Wild';
-  if (card === 'W+4') return '+4';
+  if (isWild(card)) {
+    if (card === 'W') return 'Wild';
+    if (card === 'W+4') return '+4';
+    if (card === 'WR4') return '+4 Balik';
+    if (card === 'W+6') return '+6';
+    if (card === 'W+10') return '+10';
+    return 'Warna Roulette';
+  }
   const value = card.slice(1);
   if (value === 'X') return 'Skip';
   if (value === 'V') return 'Putar';
+  if (value === 'D') return 'Buang Semua';
+  if (value === 'E') return 'Lewati Semua';
   return value;
 }
 
 export function cardPoints(card) {
   if (isWild(card)) return 50;
   const value = card.slice(1);
-  if (value === 'X' || value === 'V' || value === '+2') return 20;
+  if (value === 'X' || value === 'V' || value === '+2' || value === '+4' || value === 'D' || value === 'E') return 20;
   return Number(value);
 }
 
@@ -53,10 +91,17 @@ export function sortUnoHand(cards) {
   const valOrder = (card) => {
     if (card === 'W') return 100;
     if (card === 'W+4') return 101;
+    if (card === 'WR4') return 102;
+    if (card === 'W+6') return 103;
+    if (card === 'W+10') return 104;
+    if (card === 'WRO') return 105;
     const v = card.slice(1);
     if (v === 'X') return 10;
     if (v === 'V') return 11;
     if (v === '+2') return 12;
+    if (v === '+4') return 13;
+    if (v === 'D') return 14;
+    if (v === 'E') return 15;
     return Number(v);
   };
   return cards.slice().sort((a, b) => {
@@ -80,6 +125,14 @@ export function topCard(state) {
   return state.discard[state.discard.length - 1];
 }
 
+export function isEliminated(state, playerId) {
+  return !!(state && state.eliminated && state.eliminated[playerId]);
+}
+
+export function activePlayers(state) {
+  return state.players.filter((p) => !isEliminated(state, p.id));
+}
+
 export function isPlayable(state, card) {
   if (isWild(card)) return true;
   if (card[0] === state.color) return true;
@@ -87,11 +140,20 @@ export function isPlayable(state, card) {
   return !isWild(top) && cardValue(card) === cardValue(top);
 }
 
-function nextPlayerId(state, fromId) {
+function nextActiveId(state, fromId) {
   const n = state.players.length;
   const start = state.players.findIndex((p) => p.id === fromId);
-  if (start < 0) return state.players[0].id;
-  return state.players[(start + state.direction + n) % n].id;
+  if (start < 0) return activePlayers(state)[0] ? activePlayers(state)[0].id : null;
+  for (let step = 1; step <= n; step++) {
+    const p = state.players[(((start + state.direction * step) % n) + n) % n];
+    if (!isEliminated(state, p.id)) return p.id;
+  }
+  return activePlayers(state)[0] ? activePlayers(state)[0].id : null;
+}
+
+function pushLog(state, entry, limit = 80) {
+  state.log.push(entry);
+  if (state.log.length > limit) state.log.splice(0, state.log.length - limit);
 }
 
 function drawOne(state, rng) {
@@ -99,13 +161,16 @@ function drawOne(state, rng) {
     const top = state.discard.pop() || null;
     state.deck = shuffle(state.discard, rng);
     state.discard = top ? [top] : [];
-    if (state.deck.length === 0) state.deck = shuffle(makeUnoDeck(), rng);
+    if (state.deck.length === 0) {
+      state.deck = shuffle(makeUnoDeck(state.ruleset === 'noMercy' ? 'noMercy' : 'classic'), rng);
+    }
   }
   return state.deck.pop() || null;
 }
 
 function drawCards(state, playerId, count, rng) {
   let drawn = 0;
+  if (!state.hands[playerId]) state.hands[playerId] = [];
   for (let i = 0; i < count; i++) {
     const card = drawOne(state, rng);
     if (!card) break;
@@ -118,6 +183,11 @@ function drawCards(state, playerId, count, rng) {
 function refreshUnoStatus(state, playerId) {
   if (!state.unoCalled) state.unoCalled = {};
   if (!Array.isArray(state.unoPending)) state.unoPending = [];
+  if (isEliminated(state, playerId)) {
+    delete state.unoCalled[playerId];
+    state.unoPending = state.unoPending.filter((id) => id !== playerId);
+    return;
+  }
   const count = (state.hands[playerId] || []).length;
   if (count === 1) {
     if (!state.unoCalled[playerId] && !state.unoPending.includes(playerId)) state.unoPending.push(playerId);
@@ -127,8 +197,54 @@ function refreshUnoStatus(state, playerId) {
   }
 }
 
+function eliminateIfNeeded(state, playerId) {
+  if (state.ruleset !== 'noMercy' || isEliminated(state, playerId)) return false;
+  const hand = state.hands[playerId] || [];
+  if (hand.length < MERCY_LIMIT) return false;
+  if (!state.eliminated) state.eliminated = {};
+  state.eliminated[playerId] = true;
+  state.hands[playerId] = [];
+  if (state.unoCalled) delete state.unoCalled[playerId];
+  if (Array.isArray(state.unoPending)) state.unoPending = state.unoPending.filter((id) => id !== playerId);
+  pushLog(state, { type: 'mercy', playerId, cards: hand.length });
+  return true;
+}
+
+function settleMercy(state) {
+  if (state.ruleset !== 'noMercy' || state.phase !== 'playing') return false;
+  const active = activePlayers(state);
+  if (active.length <= 1) {
+    if (active.length === 1) finishRound(state, active[0].id);
+    return true;
+  }
+  return false;
+}
+
+function rotateHands(state, playerId) {
+  const active = activePlayers(state);
+  const old = {};
+  for (const p of active) old[p.id] = state.hands[p.id] || [];
+  const rotated = {};
+  for (const p of active) {
+    const to = nextActiveId(state, p.id);
+    if (to) rotated[to] = old[p.id];
+  }
+  for (const p of active) state.hands[p.id] = rotated[p.id] || [];
+  pushLog(state, { type: 'passZero', playerId });
+  for (const p of active) refreshUnoStatus(state, p.id);
+}
+
+function buildDeckForPlayers(ruleset, playerCount) {
+  const base = makeUnoDeck(ruleset);
+  const needed = playerCount * 7 + 12;
+  const copies = Math.max(1, Math.ceil(needed / base.length));
+  const full = [];
+  for (let i = 0; i < copies; i++) full.push(...base);
+  return full;
+}
+
 function dealRound(state, rng) {
-  const full = shuffle(makeUnoDeck(), rng);
+  const full = shuffle(buildDeckForPlayers(state.ruleset === 'noMercy' ? 'noMercy' : 'classic', state.players.length), rng);
   state.hands = {};
   for (const p of state.players) state.hands[p.id] = [];
   state.discard = [];
@@ -136,6 +252,8 @@ function dealRound(state, rng) {
   state.direction = 1;
   state.unoCalled = {};
   state.unoPending = [];
+  state.eliminated = {};
+  state.drawStack = null;
   const n = state.players.length;
   for (let r = 0; r < 7; r++) {
     for (let i = 0; i < n; i++) {
@@ -144,16 +262,36 @@ function dealRound(state, rng) {
     }
   }
   let top = null;
-  while (full.length > 0) {
-    const candidate = full.pop();
-    if (candidate === 'W+4') {
-      full.unshift(candidate);
-      continue;
+  if (state.ruleset === 'noMercy') {
+    let idx = -1;
+    for (let i = full.length - 1; i >= 0; i--) {
+      if (/^[RYGB][12345689]$/.test(full[i])) {
+        idx = i;
+        break;
+      }
     }
-    top = candidate;
-    break;
+    if (idx < 0) {
+      for (let i = full.length - 1; i >= 0; i--) {
+        if (!isWild(full[i]) && /^[RYGB]/.test(full[i])) {
+          idx = i;
+          break;
+        }
+      }
+    }
+    if (idx < 0) idx = full.length - 1;
+    if (idx >= 0) top = full.splice(idx, 1)[0];
+  } else {
+    while (full.length > 0) {
+      const candidate = full.pop();
+      if (candidate === 'W+4') {
+        full.unshift(candidate);
+        continue;
+      }
+      top = candidate;
+      break;
+    }
   }
-  if (!top) top = 'W';
+  if (!top) top = state.ruleset === 'noMercy' ? 'R1' : 'W';
   state.deck = full;
   state.discard = [top];
   state.color = isWild(top) ? COLORS[Math.floor(rng() * COLORS.length)] : cardColor(top);
@@ -164,35 +302,49 @@ function dealRound(state, rng) {
   state.nextStarter = null;
   state.log = [{ type: 'round', round: state.round }];
 
+  if (state.ruleset === 'noMercy') {
+    state.turn = starterId;
+    return;
+  }
+
   const value = isWild(top) ? null : top.slice(1);
   if (value === 'X') {
-    state.turn = nextPlayerId(state, starterId);
+    state.turn = nextActiveId(state, starterId);
   } else if (value === 'V') {
     state.direction = -1;
-    state.turn = nextPlayerId(state, starterId);
+    state.turn = nextActiveId(state, starterId);
   } else if (value === '+2') {
     drawCards(state, starterId, 2, rng);
-    state.turn = nextPlayerId(state, starterId);
+    state.turn = nextActiveId(state, starterId);
   } else {
     state.turn = starterId;
   }
 }
 
 function finishRound(state, winnerId) {
+  const eliminatedIds = state.players.filter((p) => isEliminated(state, p.id)).map((p) => p.id);
   const points = {};
   const handsRevealed = {};
   let gained = 0;
   for (const p of state.players) {
-    const cards = sortUnoHand(state.hands[p.id] || []);
-    handsRevealed[p.id] = cards;
     if (p.id === winnerId) {
+      handsRevealed[p.id] = sortUnoHand(state.hands[p.id] || []);
       points[p.id] = 0;
       continue;
     }
+    if (isEliminated(state, p.id)) {
+      handsRevealed[p.id] = [];
+      points[p.id] = 0;
+      continue;
+    }
+    const cards = sortUnoHand(state.hands[p.id] || []);
+    handsRevealed[p.id] = cards;
     const pts = cards.reduce((sum, c) => sum + cardPoints(c), 0);
     points[p.id] = pts;
     gained += pts;
   }
+  const bonus = state.ruleset === 'noMercy' ? eliminatedIds.length * MERCY_BONUS : 0;
+  gained += bonus;
   points[winnerId] = gained;
   state.scores[winnerId] = (state.scores[winnerId] || 0) + gained;
   const totals = {};
@@ -203,25 +355,30 @@ function finishRound(state, winnerId) {
     points,
     totals,
     handsRevealed,
+    eliminatedIds,
+    bonus,
   };
   state.nextStarter = winnerId;
   state.turn = null;
   state.drawnCard = null;
+  state.drawStack = null;
   state.phase = totals[winnerId] >= state.target ? 'gameEnd' : 'roundEnd';
-  state.log.push({ type: 'roundEnd', round: state.round, winnerId, gained });
+  pushLog(state, { type: 'roundEnd', round: state.round, winnerId, gained, bonus });
   state.unoPending = [];
   state.unoCalled = {};
 }
 
-export function createUnoMatch(players, target = 500, rng = Math.random) {
-  if (!Array.isArray(players) || players.length < 2 || players.length > 6) {
-    throw new Error('Jumlah pemain harus 2 sampai 6 orang');
+export function createUnoMatch(players, target = 500, rng = Math.random, ruleset = 'classic') {
+  if (!Array.isArray(players) || players.length < 2) {
+    throw new Error('Jumlah pemain minimal 2 orang');
   }
   const safeTarget = Number(target);
   if (!Number.isFinite(safeTarget) || safeTarget < 50 || safeTarget > 2000) {
     throw new Error('Target skor harus antara 50 dan 2000');
   }
+  const safeRuleset = normalizeUnoRuleset(ruleset);
   const state = {
+    ruleset: safeRuleset,
     phase: 'playing',
     round: 1,
     target: Math.round(safeTarget),
@@ -236,6 +393,8 @@ export function createUnoMatch(players, target = 500, rng = Math.random) {
     starterId: null,
     nextStarter: null,
     drawnCard: null,
+    drawStack: null,
+    eliminated: {},
     log: [],
     lastRound: null,
     unoCalled: {},
@@ -267,25 +426,41 @@ export function resetUnoMatch(state, rng = Math.random) {
 }
 
 export function legalMoves(state, playerId) {
-  const none = { plays: [], canDraw: false, canPass: false };
+  const none = { plays: [], canDraw: false, canPass: false, canTake: false, takeTotal: 0 };
   if (state.phase !== 'playing' || state.turn !== playerId) return none;
+  if (isEliminated(state, playerId)) return none;
   const hand = state.hands[playerId] || [];
+  if (state.ruleset === 'noMercy' && state.drawStack) {
+    const last = state.drawStack.last;
+    const plays = hand.filter((card) => drawValue(card) > 0 && drawValue(card) >= last);
+    return { plays, canDraw: false, canPass: false, canTake: true, takeTotal: state.drawStack.total };
+  }
   let plays;
   if (state.drawnCard) {
     plays = hand.includes(state.drawnCard) && isPlayable(state, state.drawnCard) ? [state.drawnCard] : [];
-    return { plays, canDraw: false, canPass: true };
+    return { plays, canDraw: false, canPass: true, canTake: false, takeTotal: 0 };
   }
   plays = hand.filter((card) => isPlayable(state, card));
-  return { plays, canDraw: true, canPass: false };
+  return { plays, canDraw: true, canPass: false, canTake: false, takeTotal: 0 };
 }
 
-export function playUnoCard(state, playerId, card, chosenColor = null, rng = Math.random, declareUno = false) {
+export function playUnoCard(state, playerId, card, chosenColor = null, rng = Math.random, declareUno = false, extra = {}) {
   if (state.phase !== 'playing') return { ok: false, error: 'Permainan tidak sedang berjalan' };
   if (state.turn !== playerId) return { ok: false, error: 'Bukan giliranmu' };
+  const noMercy = state.ruleset === 'noMercy';
+  if (isEliminated(state, playerId)) return { ok: false, error: 'Kamu sudah tersingkir' };
   const hand = state.hands[playerId];
   if (!hand || !hand.includes(card)) return { ok: false, error: 'Kartu tidak ada di tanganmu' };
-  if (state.drawnCard && card !== state.drawnCard) return { ok: false, error: 'Setelah menarik kartu, hanya kartu itu yang boleh dimainkan' };
-  if (!isPlayable(state, card)) return { ok: false, error: 'Kartu itu tidak cocok dengan warna atau angka di meja' };
+  const stackPending = noMercy && state.drawStack ? state.drawStack : null;
+  if (stackPending) {
+    const val = drawValue(card);
+    if (val === 0 || val < stackPending.last) {
+      return { ok: false, error: `Tumpuk kartu tarik +${stackPending.last} atau lebih, atau ambil penalti` };
+    }
+  } else {
+    if (state.drawnCard && card !== state.drawnCard) return { ok: false, error: 'Setelah menarik kartu, hanya kartu itu yang boleh dimainkan' };
+    if (!isPlayable(state, card)) return { ok: false, error: 'Kartu itu tidak cocok dengan warna atau angka di meja' };
+  }
   let color = chosenColor;
   if (isWild(card)) {
     if (!COLORS.includes(color)) return { ok: false, error: 'Pilih warna dulu untuk kartu wild' };
@@ -293,81 +468,244 @@ export function playUnoCard(state, playerId, card, chosenColor = null, rng = Mat
     color = null;
   }
 
+  const value = isWild(card) ? cardValue(card) : card.slice(1);
+  let swapTarget = null;
+  if (noMercy && !stackPending && !isWild(card) && value === '7' && hand.length > 1) {
+    const active = activePlayers(state);
+    if (active.length > 1) {
+      swapTarget = extra && extra.swapWith ? String(extra.swapWith) : null;
+      if (!swapTarget || swapTarget === playerId || isEliminated(state, swapTarget) || !state.players.some((p) => p.id === swapTarget)) {
+        return { ok: false, error: 'Kartu 7 wajib tukar kartu — pilih pemain lain yang masih aktif' };
+      }
+    }
+  }
+
   state.hands[playerId] = hand.filter((c) => c !== card);
   state.discard.push(card);
   state.color = isWild(card) ? color : cardColor(card);
   state.drawnCard = null;
-  const value = isWild(card) ? (card === 'W+4' ? '+4' : 'W') : card.slice(1);
-  state.log.push({ type: 'play', playerId, card, color: isWild(card) ? color : null });
-  if (state.log.length > 60) state.log.splice(0, state.log.length - 60);
+  pushLog(state, { type: 'play', playerId, card, color: isWild(card) ? color : null });
   refreshUnoStatus(state, playerId);
-  if (declareUno && state.hands[playerId].length === 1) callUno(state, playerId, rng);
+  if (declareUno && (state.hands[playerId] || []).length === 1) callUno(state, playerId, rng);
 
-  if (state.hands[playerId].length === 0) {
+  if ((state.hands[playerId] || []).length === 0) {
     finishRound(state, playerId);
     return { ok: true };
   }
 
-  const n = state.players.length;
-  if (value === '+2' || value === '+4') {
-    const count = value === '+4' ? 4 : 2;
-    const victim = nextPlayerId(state, playerId);
-    drawCards(state, victim, count, rng);
-    refreshUnoStatus(state, victim);
-    state.turn = nextPlayerId(state, victim);
-  } else if (value === 'X') {
-    state.turn = nextPlayerId(state, nextPlayerId(state, playerId));
-  } else if (value === 'V') {
-    if (n === 2) {
+  if (!noMercy) {
+    const n = state.players.length;
+    if (value === '+2' || value === '+4') {
+      const count = value === '+4' ? 4 : 2;
+      const victim = nextActiveId(state, playerId);
+      drawCards(state, victim, count, rng);
+      refreshUnoStatus(state, victim);
+      state.turn = nextActiveId(state, victim);
+    } else if (value === 'X') {
+      state.turn = nextActiveId(state, nextActiveId(state, playerId));
+    } else if (value === 'V') {
+      if (n === 2) {
+        state.turn = playerId;
+      } else {
+        state.direction = -state.direction;
+        state.turn = nextActiveId(state, playerId);
+      }
+    } else {
+      state.turn = nextActiveId(state, playerId);
+    }
+    return { ok: true };
+  }
+
+  return applyNoMercyPlay(state, playerId, card, swapTarget, rng);
+}
+
+function applyNoMercyPlay(state, playerId, card, swapTarget, rng) {
+  const dv = drawValue(card);
+  if (dv > 0) {
+    if (card === 'WR4') state.direction = -state.direction;
+    if (state.drawStack) {
+      state.drawStack.total += dv;
+      state.drawStack.last = dv;
+    } else {
+      state.drawStack = { total: dv, last: dv };
+    }
+    let target;
+    if (card === 'WR4' && activePlayers(state).length === 2) target = playerId;
+    else target = nextActiveId(state, playerId);
+    state.log.push({ type: 'drawStack', playerId, card, total: state.drawStack.total });
+    if (state.log.length > 80) state.log.splice(0, state.log.length - 80);
+    state.turn = target;
+    return { ok: true, stack: state.drawStack.total };
+  }
+
+  if (isWild(card)) {
+    if (card === 'WRO') {
+      const target = nextActiveId(state, playerId);
+      const cards = [];
+      let guard = 0;
+      while (guard < 4000) {
+        guard++;
+        const drawn = drawOne(state, rng);
+        if (!drawn) break;
+        cards.push(drawn);
+        if (!isWild(drawn) && cardColor(drawn) === state.color) break;
+      }
+      if (!state.hands[target]) state.hands[target] = [];
+      for (const c of cards) state.hands[target].push(c);
+      state.log.push({ type: 'roulette', playerId, targetId: target, color: state.color, count: cards.length, cards });
+      if (state.log.length > 80) state.log.splice(0, state.log.length - 80);
+      refreshUnoStatus(state, target);
+      eliminateIfNeeded(state, target);
+      if (settleMercy(state)) return { ok: true, roulette: cards.length, roundEnded: true };
+      state.turn = nextActiveId(state, target);
+      return { ok: true, roulette: cards.length };
+    }
+    state.turn = nextActiveId(state, playerId);
+    return { ok: true };
+  }
+
+  const value = card.slice(1);
+  if (value === '0') {
+    rotateHands(state, playerId);
+    let any = false;
+    for (const p of activePlayers(state)) if (eliminateIfNeeded(state, p.id)) any = true;
+    if (settleMercy(state)) return { ok: true, rotated: true, roundEnded: true, eliminated: any };
+    state.turn = nextActiveId(state, playerId);
+    return { ok: true, rotated: true };
+  }
+
+  if (value === '7') {
+    if (swapTarget) {
+      const tmp = state.hands[playerId];
+      state.hands[playerId] = state.hands[swapTarget] || [];
+      state.hands[swapTarget] = tmp || [];
+      state.log.push({ type: 'swapHands', playerId, targetId: swapTarget });
+      if (state.log.length > 80) state.log.splice(0, state.log.length - 80);
+      refreshUnoStatus(state, playerId);
+      refreshUnoStatus(state, swapTarget);
+      eliminateIfNeeded(state, playerId);
+      eliminateIfNeeded(state, swapTarget);
+      if (settleMercy(state)) return { ok: true, swapped: swapTarget, roundEnded: true };
+    }
+    state.turn = nextActiveId(state, playerId);
+    return { ok: true, swapped: swapTarget };
+  }
+
+  if (value === 'D') {
+    const color = cardColor(card);
+    const extras = (state.hands[playerId] || []).filter((c) => !isWild(c) && c[0] === color);
+    if (extras.length > 0) {
+      const set = new Set(extras);
+      state.hands[playerId] = state.hands[playerId].filter((c) => !set.has(c));
+      if (state.discard[state.discard.length - 1] === card) {
+        state.discard.pop();
+        state.discard.push(...extras, card);
+      }
+      state.log.push({ type: 'discardAll', playerId, color, cards: extras });
+      if (state.log.length > 80) state.log.splice(0, state.log.length - 80);
+      refreshUnoStatus(state, playerId);
+      if ((state.hands[playerId] || []).length === 0) {
+        finishRound(state, playerId);
+        return { ok: true, discardedAll: extras.length, roundEnded: true };
+      }
+    }
+    state.turn = nextActiveId(state, playerId);
+    return { ok: true, discardedAll: extras.length };
+  }
+
+  if (value === 'E') {
+    state.turn = playerId;
+    return { ok: true, skipEveryone: true };
+  }
+
+  if (value === 'X') {
+    state.turn = nextActiveId(state, nextActiveId(state, playerId));
+    return { ok: true };
+  }
+
+  if (value === 'V') {
+    if (activePlayers(state).length === 2) {
       state.turn = playerId;
     } else {
       state.direction = -state.direction;
-      state.turn = nextPlayerId(state, playerId);
+      state.turn = nextActiveId(state, playerId);
     }
-  } else {
-    state.turn = nextPlayerId(state, playerId);
+    return { ok: true };
   }
+
+  state.turn = nextActiveId(state, playerId);
   return { ok: true };
+}
+
+export function takeDrawStack(state, playerId, rng = Math.random) {
+  if (state.phase !== 'playing') return { ok: false, error: 'Permainan tidak sedang berjalan' };
+  if (state.ruleset !== 'noMercy' || !state.drawStack) return { ok: false, error: 'Tidak ada tumpukan kartu tarik' };
+  if (state.turn !== playerId) return { ok: false, error: 'Bukan giliranmu' };
+  const total = state.drawStack.total;
+  state.drawStack = null;
+  const drawn = drawCards(state, playerId, total, rng);
+  state.log.push({ type: 'takeDraw', playerId, total: drawn });
+  if (state.log.length > 80) state.log.splice(0, state.log.length - 80);
+  refreshUnoStatus(state, playerId);
+  const eliminated = eliminateIfNeeded(state, playerId);
+  if (settleMercy(state)) return { ok: true, drawn, eliminated, roundEnded: true };
+  state.turn = nextActiveId(state, playerId);
+  return { ok: true, drawn, eliminated };
 }
 
 export function drawUnoCard(state, playerId, rng = Math.random) {
   if (state.phase !== 'playing') return { ok: false, error: 'Permainan tidak sedang berjalan' };
   if (state.turn !== playerId) return { ok: false, error: 'Bukan giliranmu' };
+  if (isEliminated(state, playerId)) return { ok: false, error: 'Kamu sudah tersingkir' };
+  if (state.ruleset === 'noMercy' && state.drawStack) {
+    return { ok: false, error: 'Ada tumpukan kartu tarik — tumpuk kartu tarik atau ambil penalti' };
+  }
   if (state.drawnCard) return { ok: false, error: 'Kamu sudah menarik kartu giliran ini' };
   const card = drawOne(state, rng);
   if (!card) {
     state.log.push({ type: 'pass', playerId });
-    state.turn = nextPlayerId(state, playerId);
+    state.turn = nextActiveId(state, playerId);
     return { ok: true, autoPassed: true };
   }
   state.hands[playerId].push(card);
   state.log.push({ type: 'draw', playerId });
-  if (state.log.length > 60) state.log.splice(0, state.log.length - 60);
+  if (state.log.length > 80) state.log.splice(0, state.log.length - 80);
   refreshUnoStatus(state, playerId);
+  if (state.ruleset === 'noMercy') {
+    const eliminated = eliminateIfNeeded(state, playerId);
+    if (eliminated) {
+      if (settleMercy(state)) return { ok: true, eliminated: true, roundEnded: true, drawnPlayable: false };
+      state.turn = nextActiveId(state, playerId);
+      return { ok: true, eliminated: true, drawnPlayable: false };
+    }
+  }
   if (isPlayable(state, card)) {
     state.drawnCard = card;
     return { ok: true, drawnPlayable: true };
   }
-  state.turn = nextPlayerId(state, playerId);
+  state.turn = nextActiveId(state, playerId);
   return { ok: true, drawnPlayable: false };
 }
 
 export function passUnoTurn(state, playerId) {
   if (state.phase !== 'playing') return { ok: false, error: 'Permainan tidak sedang berjalan' };
   if (state.turn !== playerId) return { ok: false, error: 'Bukan giliranmu' };
+  if (isEliminated(state, playerId)) return { ok: false, error: 'Kamu sudah tersingkir' };
   if (!state.drawnCard) return { ok: false, error: 'Tidak ada kartu tarikan yang dilewati' };
   state.drawnCard = null;
   state.log.push({ type: 'pass', playerId });
-  if (state.log.length > 60) state.log.splice(0, state.log.length - 60);
-  state.turn = nextPlayerId(state, playerId);
+  if (state.log.length > 80) state.log.splice(0, state.log.length - 80);
+  state.turn = nextActiveId(state, playerId);
   return { ok: true };
 }
 
 export function callUno(state, playerId, rng = Math.random) {
   if (state.phase !== 'playing') return { ok: false, error: 'Permainan tidak sedang berjalan' };
+  if (isEliminated(state, playerId)) return { ok: false, error: 'Kamu sudah tersingkir' };
   if (!state.players.some((p) => p.id === playerId)) return { ok: false, error: 'Pemain tidak dikenal' };
   if (!state.unoCalled) state.unoCalled = {};
   if (!Array.isArray(state.unoPending)) state.unoPending = [];
+  state.unoPending = state.unoPending.filter((id) => !isEliminated(state, id));
 
   const pending = state.unoPending.slice();
   const others = pending.filter((id) => id !== playerId);
@@ -377,7 +715,7 @@ export function callUno(state, playerId, rng = Math.random) {
     state.unoCalled[playerId] = true;
     state.unoPending = pending.filter((id) => id !== playerId);
     state.log.push({ type: 'uno', playerId });
-    if (state.log.length > 60) state.log.splice(0, state.log.length - 60);
+    if (state.log.length > 80) state.log.splice(0, state.log.length - 80);
     return { ok: true, self: true };
   }
 
@@ -388,8 +726,10 @@ export function callUno(state, playerId, rng = Math.random) {
     const drawn = drawCards(state, targetId, 3, rng);
     refreshUnoStatus(state, targetId);
     state.log.push({ type: 'unoPenalty', playerId, targetId, drawn });
-    if (state.log.length > 60) state.log.splice(0, state.log.length - 60);
-    return { ok: true, caught: true, targetId, drawn };
+    if (state.log.length > 80) state.log.splice(0, state.log.length - 80);
+    const eliminated = eliminateIfNeeded(state, targetId);
+    const roundEnded = settleMercy(state);
+    return { ok: true, caught: true, targetId, drawn, eliminated, roundEnded };
   }
 
   return { ok: false, error: 'Tidak ada pemain yang bisa dipanggil UNO saat ini' };
@@ -397,6 +737,7 @@ export function callUno(state, playerId, rng = Math.random) {
 
 export function unoViewForPlayer(state, playerId, meta = {}) {
   return {
+    ruleset: state.ruleset === 'noMercy' ? 'noMercy' : 'classic',
     phase: state.phase,
     round: state.round,
     target: state.target,
@@ -408,6 +749,8 @@ export function unoViewForPlayer(state, playerId, meta = {}) {
     discardCount: state.discard.length,
     turn: state.turn,
     drawnCard: state.turn === playerId ? state.drawnCard : null,
+    drawStack: state.drawStack ? { total: state.drawStack.total, last: state.drawStack.last, targetId: state.turn } : null,
+    eliminated: state.players.filter((p) => isEliminated(state, p.id)).map((p) => p.id),
     unoCalled: !!(state.unoCalled && state.unoCalled[playerId]),
     unoPending: Array.isArray(state.unoPending) ? state.unoPending.slice() : [],
     players: state.players.map((p) => ({
@@ -416,6 +759,7 @@ export function unoViewForPlayer(state, playerId, meta = {}) {
       isBot: !!p.isBot,
       cardCount: (state.hands[p.id] || []).length,
       score: state.scores[p.id],
+      eliminated: isEliminated(state, p.id),
       connected: meta.connected ? meta.connected[p.id] !== false : true,
     })),
     hand: sortUnoHand(state.hands[playerId] || []),
