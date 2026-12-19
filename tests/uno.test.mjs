@@ -11,6 +11,8 @@ import {
   playUnoCard,
   drawUnoCard,
   passUnoTurn,
+  takeDrawStack,
+  drawValue,
   callUno,
   cardPoints,
   unoViewForPlayer,
@@ -27,6 +29,7 @@ function makeState(overrides = {}) {
     scores[p.id] = (overrides.scores && overrides.scores[p.id]) || 0;
   }
   return {
+    ruleset: overrides.ruleset || 'classic',
     phase: 'playing',
     round: 1,
     target: overrides.target || 500,
@@ -41,6 +44,8 @@ function makeState(overrides = {}) {
     starterId: overrides.starterId || 'p1',
     nextStarter: null,
     drawnCard: null,
+    drawStack: overrides.drawStack ? { ...overrides.drawStack } : null,
+    eliminated: { ...(overrides.eliminated || {}) },
     log: [],
     lastRound: null,
     unoCalled: { ...(overrides.unoCalled || {}) },
@@ -60,20 +65,444 @@ test('dek Uno 108 kartu sesuai komposisi', () => {
   assert.equal(deck.filter((x) => x === 'W+4').length, 4);
 });
 
-test('pembagian awal 7 kartu, kartu atas bukan W+4', () => {
-  for (const n of [2, 3, 4, 5, 6]) {
+test('pembagian awal 7 kartu, kartu atas bukan W+4, dan pemain tanpa batas', () => {
+  for (const n of [2, 3, 4, 5, 6, 7, 12, 30]) {
     const players = Array.from({ length: n }, (_, i) => ({ id: 'p' + (i + 1), name: 'P' + (i + 1) }));
     const state = createUnoMatch(players, 500);
     const drawnExtra = Object.values(state.hands).reduce((sum, h) => sum + h.length, 0) - 7 * n;
     assert.ok(drawnExtra === 0 || drawnExtra === 2, 'ekstra awal hanya dari kartu +2');
     for (const p of players) assert.ok(state.hands[p.id].length >= 7);
     assert.equal(topCard(state) === 'W+4', false);
-    assert.equal(state.deck.length, 108 - 7 * n - 1 - drawnExtra);
+    const copies = Math.max(1, Math.ceil((n * 7 + 12) / 108));
+    assert.equal(state.deck.length, copies * 108 - 7 * n - 1 - drawnExtra);
     assert.ok(state.deck.length > 0);
     assert.ok(COLORS.includes(state.color));
   }
   assert.throws(() => createUnoMatch([{ id: 'p1', name: 'A' }], 500));
-  assert.throws(() => createUnoMatch([1, 2, 3, 4, 5, 6, 7].map((i) => ({ id: 'p' + i, name: 'P' + i })), 500));
+  assert.throws(() => createUnoMatch([], 500));
+});
+
+test('No Mercy: dek 168 kartu sesuai komposisi resmi dan kartu atas angka biasa', () => {
+  const deck = makeUnoDeck('noMercy');
+  assert.equal(deck.length, 168);
+  for (const color of ['R', 'Y', 'G', 'B']) {
+    for (const n of ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9']) {
+      assert.equal(deck.filter((x) => x === color + n).length, 2);
+    }
+    for (const v of ['X', 'V', '+2', 'D']) assert.equal(deck.filter((x) => x === color + v).length, 3);
+    for (const v of ['+4', 'E']) assert.equal(deck.filter((x) => x === color + v).length, 2);
+  }
+  assert.equal(deck.filter((x) => x === 'WR4').length, 8);
+  assert.equal(deck.filter((x) => x === 'WRO').length, 8);
+  assert.equal(deck.filter((x) => x === 'W+6').length, 4);
+  assert.equal(deck.filter((x) => x === 'W+10').length, 4);
+  assert.equal(deck.filter((x) => x === 'W' || x === 'W+4').length, 0);
+  assert.equal(drawValue('R+2'), 2);
+  assert.equal(drawValue('W+4'), 4);
+  assert.equal(drawValue('WR4'), 4);
+  assert.equal(drawValue('W+6'), 6);
+  assert.equal(drawValue('W+10'), 10);
+  assert.equal(drawValue('WRO'), 0);
+
+  for (let seed = 0; seed < 40; seed++) {
+    const rng = mulberry32(seed + 1);
+    const players = Array.from({ length: 2 + (seed % 6) }, (_, i) => ({ id: 'p' + (i + 1), name: 'P' + (i + 1) }));
+    const s = createUnoMatch(players, 500, rng, 'noMercy');
+    assert.equal(s.ruleset, 'noMercy');
+    assert.equal(/^[RYGB][12345689]$/.test(topCard(s)), true, `top=${topCard(s)}`);
+    assert.equal(s.turn, s.starterId);
+    assert.equal(s.direction, 1);
+    for (const p of players) assert.equal(s.hands[p.id].length, 7);
+  }
+  const many = Array.from({ length: 20 }, (_, i) => ({ id: 'p' + (i + 1), name: 'P' + (i + 1) }));
+  const big = createUnoMatch(many, 500, mulberry32(7), 'noMercy');
+  for (const p of many) assert.equal(big.hands[p.id].length, 7);
+  assert.ok(big.deck.length > 0);
+  assert.equal(/^[RYGB][12345689]$/.test(topCard(big)), true);
+});
+
+test('No Mercy: kartu 7 wajib tukar tangan dengan pemain aktif pilihan', () => {
+  const players = [{ id: 'p1' }, { id: 'p2' }, { id: 'p3' }];
+  const state = makeState({
+    ruleset: 'noMercy',
+    players,
+    hands: { p1: ['R7', 'G2'], p2: ['Y1', 'Y2', 'Y3'], p3: ['B4'] },
+    discard: ['R5'],
+    color: 'R',
+    turn: 'p1',
+  });
+  assert.equal(playUnoCard(state, 'p1', 'R7').ok, false);
+  assert.equal(playUnoCard(state, 'p1', 'R7', null, Math.random, false, { swapWith: 'p1' }).ok, false);
+  assert.equal(playUnoCard(state, 'p1', 'R7', null, Math.random, false, { swapWith: 'p9' }).ok, false);
+  assert.equal(state.hands.p1.length, 2);
+  assert.equal(playUnoCard(state, 'p1', 'R7', null, Math.random, false, { swapWith: 'p2' }).ok, true);
+  assert.deepEqual(state.hands.p1, ['Y1', 'Y2', 'Y3']);
+  assert.deepEqual(state.hands.p2, ['G2']);
+  assert.equal(topCard(state), 'R7');
+  assert.equal(state.turn, 'p2');
+  assert.equal(state.log.some((e) => e.type === 'swapHands' && e.targetId === 'p2'), true);
+
+  const end = makeState({
+    ruleset: 'noMercy',
+    players: [{ id: 'p1' }, { id: 'p2' }],
+    hands: { p1: ['R7'], p2: ['Y1', 'Y2'] },
+    discard: ['R5'],
+    color: 'R',
+    turn: 'p1',
+  });
+  assert.equal(playUnoCard(end, 'p1', 'R7').ok, true);
+  assert.equal(end.phase, 'roundEnd');
+  assert.equal(end.lastRound.winnerId, 'p1');
+  assert.equal(end.lastRound.points.p1, 3);
+});
+
+test('No Mercy: kartu 0 memutar semua tangan searah permainan', () => {
+  const players = [{ id: 'p1' }, { id: 'p2' }, { id: 'p3' }];
+  const state = makeState({
+    ruleset: 'noMercy',
+    players,
+    hands: { p1: ['R0', 'G2'], p2: ['Y1', 'Y2'], p3: ['B4'] },
+    discard: ['R5'],
+    color: 'R',
+    turn: 'p1',
+  });
+  assert.equal(playUnoCard(state, 'p1', 'R0').ok, true);
+  assert.deepEqual(state.hands.p1, ['B4']);
+  assert.deepEqual(state.hands.p2, ['G2']);
+  assert.deepEqual(state.hands.p3, ['Y1', 'Y2']);
+  assert.equal(state.turn, 'p2');
+  assert.equal(state.log.some((e) => e.type === 'passZero'), true);
+
+  const rev = makeState({
+    ruleset: 'noMercy',
+    players,
+    hands: { p1: ['R0', 'G2'], p2: ['Y1'], p3: ['B4'] },
+    discard: ['R5'],
+    color: 'R',
+    direction: -1,
+    turn: 'p1',
+  });
+  assert.equal(playUnoCard(rev, 'p1', 'R0').ok, true);
+  assert.deepEqual(rev.hands.p1, ['Y1']);
+  assert.deepEqual(rev.hands.p3, ['G2']);
+  assert.deepEqual(rev.hands.p2, ['B4']);
+  assert.equal(rev.turn, 'p3');
+});
+
+test('No Mercy: Buang Semua membuang kartu sewarna dan bisa langsung menang', () => {
+  const players = [{ id: 'p1' }, { id: 'p2' }];
+  const state = makeState({
+    ruleset: 'noMercy',
+    players,
+    hands: { p1: ['RD', 'R2', 'R5', 'G3', 'WRO'], p2: ['Y1'] },
+    discard: ['R5'],
+    color: 'R',
+    turn: 'p1',
+  });
+  assert.equal(playUnoCard(state, 'p1', 'RD').ok, true);
+  assert.deepEqual(state.hands.p1, ['G3', 'WRO']);
+  assert.equal(topCard(state), 'RD');
+  assert.equal(state.color, 'R');
+  assert.equal(state.discard.includes('R2'), true);
+  assert.equal(state.turn, 'p2');
+
+  const win = makeState({
+    ruleset: 'noMercy',
+    players,
+    hands: { p1: ['RD', 'R2', 'R5'], p2: ['Y1'] },
+    discard: ['R5'],
+    color: 'R',
+    turn: 'p1',
+  });
+  assert.equal(playUnoCard(win, 'p1', 'RD').ok, true);
+  assert.equal(win.phase, 'roundEnd');
+  assert.equal(win.lastRound.winnerId, 'p1');
+  assert.equal(win.lastRound.points.p1, 1);
+});
+
+test('No Mercy: Lewati Semua membuat pemain main lagi', () => {
+  const players = [{ id: 'p1' }, { id: 'p2' }, { id: 'p3' }];
+  const state = makeState({
+    ruleset: 'noMercy',
+    players,
+    hands: { p1: ['RE', 'G2'], p2: ['Y1'], p3: ['B4'] },
+    discard: ['R5'],
+    color: 'R',
+    turn: 'p1',
+  });
+  assert.equal(playUnoCard(state, 'p1', 'RE').ok, true);
+  assert.equal(state.turn, 'p1');
+  assert.equal(topCard(state), 'RE');
+});
+
+test('No Mercy: tumpukan kartu tarik sama/lebih tinggi dan pengambilan penalti', () => {
+  const players = [{ id: 'p1' }, { id: 'p2' }, { id: 'p3' }];
+  const deck = [];
+  for (let i = 0; i < 30; i++) deck.push('B' + ((i % 9) + 1));
+  const state = makeState({
+    ruleset: 'noMercy',
+    players,
+    hands: {
+      p1: ['R+2', 'W+6', 'G2'],
+      p2: ['Y+2', 'Y+4', 'G1', 'G9'],
+      p3: ['W+6', 'B3', 'W+10'],
+    },
+    deck,
+    discard: ['R5'],
+    color: 'R',
+    turn: 'p1',
+  });
+  assert.equal(playUnoCard(state, 'p1', 'R+2').ok, true);
+  assert.deepEqual(state.drawStack, { total: 2, last: 2 });
+  assert.equal(state.turn, 'p2');
+  assert.deepEqual(legalMoves(state, 'p2').plays.sort(), ['Y+2', 'Y+4']);
+  assert.equal(legalMoves(state, 'p2').canTake, true);
+  assert.equal(playUnoCard(state, 'p2', 'G1').ok, false);
+  assert.equal(playUnoCard(state, 'p2', 'Y+4').ok, true);
+  assert.deepEqual(state.drawStack, { total: 6, last: 4 });
+  assert.equal(state.turn, 'p3');
+  assert.deepEqual(legalMoves(state, 'p3').plays.sort(), ['W+10', 'W+6']);
+  assert.equal(playUnoCard(state, 'p3', 'B3').ok, false);
+  assert.equal(playUnoCard(state, 'p3', 'W+10', 'G').ok, true);
+  assert.equal(state.color, 'G');
+  assert.deepEqual(state.drawStack, { total: 16, last: 10 });
+  assert.equal(state.turn, 'p1');
+  assert.deepEqual(legalMoves(state, 'p1').plays, []);
+  assert.equal(takeDrawStack(state, 'p2').ok, false);
+  const before = state.hands.p1.length;
+  const res = takeDrawStack(state, 'p1');
+  assert.equal(res.ok, true);
+  assert.equal(res.drawn, 16);
+  assert.equal(state.drawStack, null);
+  assert.equal(state.hands.p1.length, before + 16);
+  assert.equal(state.turn, 'p2');
+  assert.equal(state.log.some((e) => e.type === 'takeDraw' && e.total === 16), true);
+});
+
+test('No Mercy: +4 Balik membalik arah, dan dengan 2 pemain kembali ke diri sendiri', () => {
+  const players = [{ id: 'p1' }, { id: 'p2' }, { id: 'p3' }];
+  const s3 = makeState({
+    ruleset: 'noMercy',
+    players,
+    hands: { p1: ['WR4', 'G2'], p2: ['Y1'], p3: ['B4'] },
+    discard: ['R5'],
+    color: 'R',
+    turn: 'p1',
+  });
+  assert.equal(playUnoCard(s3, 'p1', 'WR4', 'G').ok, true);
+  assert.equal(s3.direction, -1);
+  assert.equal(s3.color, 'G');
+  assert.deepEqual(s3.drawStack, { total: 4, last: 4 });
+  assert.equal(s3.turn, 'p3');
+
+  const s2 = makeState({
+    ruleset: 'noMercy',
+    players: [{ id: 'p1' }, { id: 'p2' }],
+    hands: { p1: ['WR4', 'G+4', 'G2'], p2: ['Y1', 'Y2'] },
+    discard: ['R5'],
+    color: 'R',
+    turn: 'p1',
+  });
+  assert.equal(playUnoCard(s2, 'p1', 'WR4', 'G').ok, true);
+  assert.equal(s2.direction, -1);
+  assert.deepEqual(s2.drawStack, { total: 4, last: 4 });
+  assert.equal(s2.turn, 'p1');
+  assert.deepEqual(legalMoves(s2, 'p1').plays, ['G+4']);
+  assert.equal(playUnoCard(s2, 'p1', 'G+4', null).ok, true);
+  assert.deepEqual(s2.drawStack, { total: 8, last: 4 });
+  assert.equal(s2.turn, 'p2');
+  assert.equal(legalMoves(s2, 'p2').canTake, true);
+  assert.equal(playUnoCard(s2, 'p2', 'Y1').ok, false);
+});
+
+test('No Mercy: Warna Roulette menarik sampai muncul kartu non-wild berwarna pilihan', () => {
+  const players = [{ id: 'p1' }, { id: 'p2' }];
+  const state = makeState({
+    ruleset: 'noMercy',
+    players,
+    hands: { p1: ['WRO', 'G2'], p2: ['Y1'] },
+    deck: ['G1', 'W', 'R4', 'W+6'],
+    discard: ['R5'],
+    color: 'R',
+    turn: 'p1',
+  });
+  assert.equal(playUnoCard(state, 'p1', 'WRO', 'G').ok, true);
+  assert.equal(state.color, 'G');
+  assert.deepEqual(state.hands.p2.slice().sort(), ['G1', 'R4', 'W', 'W+6', 'Y1'].sort());
+  assert.equal(state.turn, 'p1');
+  const entry = state.log.find((e) => e.type === 'roulette');
+  assert.equal(entry.count, 4);
+  assert.equal(entry.color, 'G');
+  assert.equal(entry.targetId, 'p2');
+});
+
+test('No Mercy: Mercy 25 kartu menyingkirkan pemain, bonus 250, dan giliran melewatinya', () => {
+  const players = [{ id: 'p1' }, { id: 'p2' }, { id: 'p3' }];
+  const handP2 = Array.from({ length: 23 }, (_, i) => 'B' + ((i % 9) + 1));
+  const state = makeState({
+    ruleset: 'noMercy',
+    players,
+    hands: { p1: ['W+6', 'G2'], p2: handP2, p3: ['Y1', 'G3'] },
+    deck: ['G4', 'G5'],
+    discard: ['R5'],
+    color: 'R',
+    turn: 'p1',
+  });
+  assert.equal(playUnoCard(state, 'p1', 'W+6', 'R').ok, true);
+  assert.equal(state.color, 'R');
+  assert.equal(state.turn, 'p2');
+  const res = takeDrawStack(state, 'p2', () => 0.1);
+  assert.equal(res.ok, true);
+  assert.equal(res.eliminated, true);
+  assert.equal(state.eliminated.p2, true);
+  assert.deepEqual(state.hands.p2, []);
+  assert.equal(state.phase, 'playing');
+  assert.equal(state.turn, 'p3');
+  assert.equal(state.drawStack, null);
+  assert.equal(state.log.some((e) => e.type === 'mercy' && e.playerId === 'p2'), true);
+
+  const sContinue = makeState({
+    ruleset: 'noMercy',
+    players,
+    hands: { p1: ['R1', 'G2'], p2: ['Y1'], p3: ['B2'] },
+    discard: ['R5'],
+    color: 'R',
+    turn: 'p1',
+    eliminated: { p2: true },
+  });
+  assert.equal(playUnoCard(sContinue, 'p1', 'R1').ok, true);
+  assert.equal(sContinue.turn, 'p3');
+
+  const finish = makeState({
+    ruleset: 'noMercy',
+    players,
+    hands: { p1: ['R8'], p2: [], p3: ['G2', 'B3'] },
+    discard: ['R5'],
+    color: 'R',
+    turn: 'p1',
+    eliminated: { p2: true },
+  });
+  assert.equal(playUnoCard(finish, 'p1', 'R8').ok, true);
+  assert.equal(finish.phase, 'roundEnd');
+  assert.equal(finish.lastRound.winnerId, 'p1');
+  assert.equal(finish.lastRound.points.p3, 5);
+  assert.equal(finish.lastRound.points.p2, 0);
+  assert.equal(finish.lastRound.bonus, 250);
+  assert.equal(finish.lastRound.points.p1, 255);
+  assert.deepEqual(finish.lastRound.eliminatedIds, ['p2']);
+  assert.equal(finish.scores.p1, 255);
+});
+
+test('No Mercy: dua pemain, tumpukan penalti menyingkirkan korban → lawan menang +250', () => {
+  const players = [{ id: 'p1' }, { id: 'p2' }];
+  const big = Array.from({ length: 17 }, (_, i) => 'B' + ((i % 9) + 1));
+  const state = makeState({
+    ruleset: 'noMercy',
+    players,
+    hands: { p1: ['W+10', 'G2'], p2: big },
+    deck: ['G1', 'G3', 'G4', 'G5', 'G6', 'G7', 'G8', 'G9', 'R1', 'R2'],
+    discard: ['R5'],
+    color: 'R',
+    turn: 'p1',
+  });
+  assert.equal(playUnoCard(state, 'p1', 'W+10', 'R').ok, true);
+  assert.equal(state.color, 'R');
+  assert.equal(state.turn, 'p2');
+  const res = takeDrawStack(state, 'p2');
+  assert.equal(res.ok, true);
+  assert.equal(res.eliminated, true);
+  assert.equal(res.roundEnded, true);
+  assert.equal(state.phase, 'roundEnd');
+  assert.equal(state.lastRound.winnerId, 'p1');
+  assert.equal(state.lastRound.bonus, 250);
+  assert.equal(state.scores.p1, 250);
+});
+
+test('No Mercy: tarik kartu yang membuat tangan 25 menyingkirkan pemain', () => {
+  const players = [{ id: 'p1' }, { id: 'p2' }, { id: 'p3' }];
+  const almost = Array.from({ length: 24 }, (_, i) => 'B' + ((i % 9) + 1));
+  const state = makeState({
+    ruleset: 'noMercy',
+    players,
+    hands: { p1: almost, p2: ['Y1'], p3: ['G3'] },
+    deck: ['G7'],
+    discard: ['R5'],
+    color: 'R',
+    turn: 'p1',
+  });
+  const res = drawUnoCard(state, 'p1');
+  assert.equal(res.ok, true);
+  assert.equal(res.eliminated, true);
+  assert.equal(state.eliminated.p1, true);
+  assert.equal(state.phase, 'playing');
+  assert.equal(state.turn, 'p2');
+  assert.equal(state.hands.p1.length, 0);
+});
+
+test('No Mercy: putaran baru mengembalikan pemain tersingkir dan mempertahankan skor', () => {
+  const players = [{ id: 'p1', name: 'A' }, { id: 'p2', name: 'B' }, { id: 'p3', name: 'C' }];
+  const state = createUnoMatch(players, 500, mulberry32(11), 'noMercy');
+  state.phase = 'roundEnd';
+  state.scores.p1 = 100;
+  state.eliminated = { p2: true };
+  state.nextStarter = 'p1';
+  assert.equal(startNextUnoRound(state, mulberry32(12)).ok, true);
+  assert.equal(state.ruleset, 'noMercy');
+  assert.deepEqual(state.eliminated, {});
+  for (const p of players) assert.equal(state.hands[p.id].length, 7);
+  assert.equal(state.scores.p1, 100);
+  assert.equal(state.starterId, 'p1');
+  assert.equal(state.turn, 'p1');
+  assert.equal(state.drawStack, null);
+});
+
+test('No Mercy: bot memprioritaskan kartu tarik tertinggi saat ada tumpukan', () => {
+  const state = makeState({
+    ruleset: 'noMercy',
+    hands: { p1: ['Y+2', 'Y+4', 'G1'], p2: ['G2'] },
+    discard: ['R+2'],
+    color: 'G',
+    turn: 'p1',
+    drawStack: { total: 2, last: 2 },
+  });
+  const action = chooseUnoBotAction(state, 'p1', () => 0.5);
+  assert.equal(action.type, 'play');
+  assert.equal(action.card, 'Y+4');
+});
+
+test('simulasi bot penuh No Mercy 2–10 pemain sampai game selesai tanpa aksi ilegal', () => {
+  let totalRounds = 0;
+  for (const n of [2, 3, 4, 5, 6, 7, 10]) {
+    for (let seed = 1; seed <= 8; seed++) {
+      const rng = mulberry32(seed * 977 + n * 13);
+      const players = Array.from({ length: n }, (_, i) => ({ id: 'p' + (i + 1), name: 'Bot ' + (i + 1), isBot: true }));
+      const state = createUnoMatch(players, 200, rng, 'noMercy');
+      let guard = 0;
+      while (state.phase !== 'gameEnd' && guard < 40000) {
+        guard++;
+        if (state.phase === 'roundEnd') {
+          totalRounds++;
+          const res = startNextUnoRound(state, rng);
+          assert.equal(res.ok, true);
+          continue;
+        }
+        const actor = state.turn;
+        const action = chooseUnoBotAction(state, actor, rng);
+        assert.ok(action, `n=${n} seed=${seed}: bot tidak punya aksi`);
+        let res;
+        if (action.type === 'play') res = playUnoCard(state, actor, action.card, action.color, rng, !!action.uno, { swapWith: action.swapWith });
+        else if (action.type === 'draw') res = drawUnoCard(state, actor, rng);
+        else if (action.type === 'takeDraw') res = takeDrawStack(state, actor, rng);
+        else if (action.type === 'callUno') res = callUno(state, actor, rng);
+        else res = passUnoTurn(state, actor);
+        assert.equal(res.ok, true, `n=${n} seed=${seed}: ${JSON.stringify(action)} -> ${res.error}`);
+      }
+      assert.equal(state.phase, 'gameEnd', `n=${n} seed=${seed}: game tidak selesai`);
+      const winners = Object.entries(state.scores).filter(([, v]) => v >= state.target);
+      assert.equal(winners.length, 1);
+    }
+  }
+  assert.ok(totalRounds > 0);
 });
 
 test('kecocokan kartu: warna, nilai, dan wild', () => {
