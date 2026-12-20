@@ -8,6 +8,7 @@ import {
   playCardPlaySound,
   playCardSlamSound,
   playCardDrawSound,
+  playCardDealSound,
   playCardDiscardSound,
   playPassSound,
   playUnoCallSound,
@@ -28,6 +29,7 @@ test('modul suara aman dipanggil di lingkungan non-browser (Node)', () => {
     playCardSlamSound({ strong: true });
     playCardDrawSound(1);
     playCardDrawSound(3);
+    playCardDealSound();
     playCardDiscardSound();
     playPassSound();
     playUnoCallSound();
