@@ -849,17 +849,18 @@ function dispatchAction(action) {
   }
 }
 
-function dispatchWithAnimation(button, action) {
+function dispatchWithAnimation(button, action, options = {}) {
   if (app.actionPending) return;
+  const { delay = 160, animate = true } = typeof options === 'number' ? { delay: options } : options || {};
   app.actionPending = true;
   if (button) {
-    button.classList.add('playing');
+    if (animate) button.classList.add('playing');
     button.disabled = true;
   }
   window.setTimeout(() => {
     app.actionPending = false;
     dispatchAction(action);
-  }, 160);
+  }, delay);
 }
 
 function showJoinError(message) {
