@@ -17,7 +17,15 @@ import {
   unoViewForPlayer,
 } from '../uno-rules.js';
 import { chooseUnoBotAction } from '../uno-bot.js';
-import { playCardPlaySound, playCardDrawSound, playPassSound, playUnoCallSound, unlockAudio } from '../sound.js';
+import {
+  playCardPlaySound,
+  playCardSlamSound,
+  playCardDrawSound,
+  playCardDealSound,
+  playPassSound,
+  playUnoCallSound,
+  unlockAudio,
+} from '../sound.js';
 
 export const meta = {
   id: 'uno',
@@ -33,11 +41,32 @@ const COLOR_HEX = { R: '#e0453f', Y: '#e8b823', G: '#2fa35a', B: '#3373d6' };
 let lastTopKey = null;
 let lastEventKey = null;
 let handRound = null;
+let handSnapshot = null;
+let drawAnimTimers = [];
+let drawAnimClones = [];
+
+function clearDrawAnimations() {
+  drawAnimTimers.forEach((id) => clearTimeout(id));
+  drawAnimTimers = [];
+  drawAnimClones.forEach((el) => el.remove());
+  drawAnimClones = [];
+}
+
+function scheduleAnim(fn, ms) {
+  const id = setTimeout(() => {
+    drawAnimTimers = drawAnimTimers.filter((x) => x !== id);
+    fn();
+  }, ms);
+  drawAnimTimers.push(id);
+  return id;
+}
 
 export function resetViewState() {
+  clearDrawAnimations();
   lastTopKey = null;
   lastEventKey = null;
   handRound = null;
+  handSnapshot = null;
 }
 
 export function defaultSettings() {
@@ -186,19 +215,50 @@ function cornerLabel(card) {
   return value;
 }
 
-function centerLabel(card) {
-  if (card === 'W') return 'WILD';
-  if (card === 'W+4') return '+4';
-  if (card === 'WR4') return '+4 ⇄';
-  if (card === 'W+6') return '+6';
-  if (card === 'W+10') return '+10';
+function glyphHtml(card) {
+  if (card === 'W') return '<span class="u-glyph u-word">WILD</span>';
+  if (card === 'W+4') return '<span class="u-glyph">+4</span>';
+  if (card === 'WR4') return '<span class="u-glyph u-tight">+4⇄</span>';
+  if (card === 'W+6') return '<span class="u-glyph">+6</span>';
+  if (card === 'W+10') return '<span class="u-glyph">+10</span>';
+  if (card === 'WRO') return '<span class="u-glyph u-roulette" aria-hidden="true"></span>';
+  const value = card.slice(1);
+  if (value === 'X') return '<span class="u-glyph u-skip">⊘</span>';
+  if (value === 'V') return '<span class="u-glyph">⇄</span>';
+  if (value === 'D') return '<span class="u-glyph u-fan" aria-hidden="true"><i></i><i></i><i></i></span>';
+  if (value === 'E') return '<span class="u-glyph u-skipall">⊘⊘</span>';
+  return `<span class="u-glyph">${value}</span>`;
+}
+
+function powerLabel(card) {
+  if (card === 'W') return 'PILIH WARNA';
+  if (card === 'W+4') return 'TARIK 4';
+  if (card === 'WR4') return 'BALIK +4';
+  if (card === 'W+6') return 'TARIK 6';
+  if (card === 'W+10') return 'TARIK 10';
   if (card === 'WRO') return 'ROULETTE';
   const value = card.slice(1);
-  if (value === 'X') return '⊘';
-  if (value === 'V') return '⇄';
-  if (value === 'D') return 'BUANG';
-  if (value === 'E') return 'LEWATI';
-  return value;
+  if (value === '7') return 'TUKAR';
+  if (value === '0') return 'PUTAR';
+  if (value === 'X') return 'LEWATI';
+  if (value === 'V') return 'BALIK';
+  if (value === 'D') return 'BUANG SEMUA';
+  if (value === 'E') return 'LEWATI SEMUA';
+  if (value === '+2' || value === '+4') return `TARIK ${value.slice(1)}`;
+  return '';
+}
+
+function powerShortLabel(card) {
+  if (card === 'W') return 'WARNA';
+  if (card.slice(1) === 'D') return 'BUANG';
+  if (card.slice(1) === 'E') return 'LEWATI';
+  return powerLabel(card);
+}
+
+function isSpecialCard(card) {
+  if (isWild(card)) return true;
+  const value = card.slice(1);
+  return value === 'X' || value === 'V' || value === '+2' || value === 'D' || value === 'E';
 }
 
 function cardKindClass(card) {
@@ -210,19 +270,54 @@ function cardKindClass(card) {
   const value = card.slice(1);
   if (value === 'X') return ' uno-skip';
   if (value === 'V') return ' uno-rev';
-  if (value === 'D' || value === 'E') return ' uno-small';
+  if (value === 'D') return ' uno-small uno-discard';
+  if (value === 'E') return ' uno-small uno-skipall';
   return '';
 }
 
-function faceHtml(card) {
+function faceHtml(card, noMercy = false) {
   const corner = cornerLabel(card);
-  const badge = isWild(card) ? '<span class="u-wild-badge" aria-hidden="true"></span>' : '';
-  return `${badge}<span class="u-corner u-tl" aria-hidden="true">${corner}</span><span class="u-main">${centerLabel(card)}</span><span class="u-corner u-br" aria-hidden="true">${corner}</span>`;
+  const fan = isWild(card)
+    ? '<span class="u-wild-fan" aria-hidden="true"><i></i><i></i><i></i><i></i></span>'
+    : '';
+  const power = noMercy ? powerLabel(card) : '';
+  const powerHtml = power
+    ? `<span class="u-power"><span class="u-power-full">${power}</span><span class="u-power-short">${powerShortLabel(card)}</span></span>`
+    : '';
+  return `${fan}<span class="u-corner u-tl" aria-hidden="true">${corner}</span><span class="u-main">${glyphHtml(card)}</span>${powerHtml}<span class="u-corner u-br" aria-hidden="true">${corner}</span><span class="u-scuff" aria-hidden="true"></span>`;
 }
 
-function cardAria(card) {
+function cardAria(card, noMercy = false) {
   const colorName = isWild(card) ? 'Wild' : COLOR_NAMES[cardColor(card)];
-  return `Kartu ${colorName} ${cardLabel(card)}`;
+  const power = noMercy ? powerLabel(card) : '';
+  return `Kartu ${colorName} ${cardLabel(card)}${power ? ` — efek ${power}` : ''}`;
+}
+
+function powerGuideHtml(noMercy) {
+  if (!noMercy) return '';
+  return `<div class="uno-power-guide" aria-label="Ringkasan efek kartu No Mercy">
+    <span class="uno-power-guide-title">Efek No Mercy</span>
+    <span class="uno-power-chip"><b>7</b> Tukar tangan</span>
+    <span class="uno-power-chip"><b>0</b> Putar tangan</span>
+    <span class="uno-power-chip"><b>+2…+10</b> Bisa ditumpuk</span>
+    <span class="uno-power-chip"><b>D</b> Buang semua sewarna</span>
+    <span class="uno-power-chip"><b>E</b> Lewati semua</span>
+    <span class="uno-power-chip"><b>WRO</b> Roulette warna</span>
+    <span class="uno-power-chip danger"><b>25</b> Tersingkir</span>
+    <button type="button" class="uno-power-help" id="uno-power-help">Aturan lengkap</button>
+  </div>`;
+}
+
+function diffHandCards(prev, next) {
+  const counts = new Map();
+  for (const card of prev || []) counts.set(card, (counts.get(card) || 0) + 1);
+  const added = [];
+  for (const card of next || []) {
+    const left = counts.get(card) || 0;
+    if (left > 0) counts.set(card, left - 1);
+    else added.push(card);
+  }
+  return added;
 }
 
 function opponentHtml(player, seatIndex, isTurn, ctx) {
@@ -259,6 +354,7 @@ function clientStateFor(view) {
 
 export function render(ctx) {
   const { view, app, $ } = ctx;
+  clearDrawAnimations();
   const noMercy = view.ruleset === 'noMercy';
   const dirText = view.direction === 1 ? 'Berputar ↻' : 'Berbalik ↺';
   $('chip-room').innerHTML = `Kamar <b>${ctx.escapeHtml(app.code || '-')}</b>`;
@@ -280,7 +376,7 @@ export function render(ctx) {
   const turnPlayer = view.players.find((p) => p.id === view.turn);
   const stack = view.drawStack;
 
-  const playEntries = view.log.filter((entry) => entry.type === 'play');
+  const playEntries = view.log.filter((entry) => entry.type === 'play' || entry.type === 'drawStack');
   const lastPlay = playEntries.length ? playEntries[playEntries.length - 1] : null;
   const topKey = lastPlay ? `${view.round}:${lastPlay.playerId}:${lastPlay.card}:${view.discardCount}` : null;
   const justPlayed = topKey && topKey !== lastTopKey;
@@ -289,21 +385,27 @@ export function render(ctx) {
   const lastEntry = view.log.length ? view.log[view.log.length - 1] : null;
   const countsKey = view.players.map((p) => `${p.cardCount}:${p.eliminated ? 1 : 0}`).join(',');
   const eventKey = `${view.round}:${lastEntry ? `${lastEntry.type}:${lastEntry.playerId || ''}:${lastEntry.card || ''}:${lastEntry.targetId || ''}` : 'init'}:${view.discardCount}:${view.drawCount}:${countsKey}:${view.turn || ''}:${(view.unoPending || []).join(',')}`;
+  const iDrewCards = !!lastEntry && (
+    ((lastEntry.type === 'draw' || lastEntry.type === 'takeDraw') && lastEntry.playerId === view.myId) ||
+    (lastEntry.type === 'roulette' && lastEntry.targetId === view.myId) ||
+    (lastEntry.type === 'unoPenalty' && lastEntry.targetId === view.myId)
+  );
   if (lastEventKey !== null && eventKey !== lastEventKey && lastEntry) {
     const soundEntry = lastEntry.type === 'roundEnd' && view.log.length >= 2
       ? view.log[view.log.length - 2]
       : lastEntry;
     if (soundEntry.type === 'play') {
-      const val = isWild(soundEntry.card) ? soundEntry.card : soundEntry.card.slice(1);
-      playCardPlaySound({ special: isWild(soundEntry.card) || val === 'X' || val === 'V' || val === '+2' || val === 'D' || val === 'E' });
+      playCardSlamSound({ strong: isSpecialCard(soundEntry.card) });
+    } else if (soundEntry.type === 'drawStack') {
+      playCardSlamSound({ strong: true });
     } else if (soundEntry.type === 'draw') {
-      playCardDrawSound(1);
+      if (!iDrewCards) playCardDrawSound(1);
     } else if (soundEntry.type === 'takeDraw' || soundEntry.type === 'roulette') {
-      playCardDrawSound(soundEntry.total || soundEntry.count || 1);
+      if (!iDrewCards) playCardDrawSound(soundEntry.total || soundEntry.count || 1);
     } else if (soundEntry.type === 'uno') {
       playUnoCallSound();
-    } else if (soundEntry.type === 'unoPenalty' || soundEntry.type === 'drawStack') {
-      playCardDrawSound(3);
+    } else if (soundEntry.type === 'unoPenalty') {
+      if (!iDrewCards) playCardDrawSound(3);
     } else if (soundEntry.type === 'pass') {
       playPassSound();
     }
@@ -323,8 +425,11 @@ export function render(ctx) {
         </button>
       </div>
       <div class="uno-pile">
-        <div class="card mini uno-card uno-${topColorKey}${cardKindClass(view.top)} ${justPlayed ? 'just-played' : ''}" aria-label="${ctx.escapeHtml(cardAria(view.top))}">
-          ${faceHtml(view.top)}
+        <div class="uno-pile-card-wrap">
+          <div class="card mini uno-card uno-${topColorKey}${cardKindClass(view.top)} ${justPlayed ? 'just-played' : ''}" aria-label="${ctx.escapeHtml(cardAria(view.top, noMercy))}">
+            ${faceHtml(view.top, noMercy)}
+          </div>
+          ${justPlayed ? '<span class="uno-impact" aria-hidden="true"></span>' : ''}
         </div>
         <span class="uno-pile-label">Kartu atas · Warna aktif <b style="color:${colorHex}">${COLOR_NAMES[view.color] || '-'}</b></span>
       </div>
@@ -333,7 +438,8 @@ export function render(ctx) {
         ${stack ? `<span class="chip uno-stack-chip">Tumpukan +${stack.total} · min +${stack.last}</span>` : ''}
         ${view.drawnCard ? `<span class="chip">Kartu tarikan: <b>${cardLabel(view.drawnCard)}</b></span>` : ''}
       </div>
-    </div>`;
+    </div>
+    ${powerGuideHtml(noMercy)}`;
 
   const drawBtn = $('uno-draw');
   if (drawBtn) {
@@ -343,6 +449,8 @@ export function render(ctx) {
       ctx.dispatchAction({ type: 'draw' });
     });
   }
+  const powerHelp = $('uno-power-help');
+  if (powerHelp) powerHelp.addEventListener('click', () => openRules(ctx));
 
   $('me-zone').classList.toggle('my-turn', myTurn);
   $('me-avatar').textContent = ctx.initialOf(me.name);
@@ -407,8 +515,10 @@ export function render(ctx) {
   }
 
   const handEl = $('hand');
+  const prevHand = handSnapshot;
   const newDeal = handRound !== view.round;
   handRound = view.round;
+  handSnapshot = (view.hand || []).slice();
   handEl.classList.toggle('deal-in', newDeal);
   if (!view.hand.length) {
     handEl.innerHTML = `<div class="hand-empty">${me.eliminated ? 'Tersingkir — tangan dikosongkan.' : 'Tidak ada kartu di tangan.'}</div>`;
@@ -420,8 +530,8 @@ export function render(ctx) {
         const cls = ['card', 'hand-card', 'uno-card', 'uno-' + key + cardKindClass(card), playable ? 'playable' : '', !playable && myTurn ? 'dim' : '']
           .filter(Boolean)
           .join(' ');
-        return `<button type="button" class="${cls}" data-card="${card}" style="--i:${index}" aria-label="${ctx.escapeHtml(cardAria(card))}">
-          ${faceHtml(card)}
+        return `<button type="button" class="${cls}" data-card="${card}" style="--i:${index}" aria-label="${ctx.escapeHtml(cardAria(card, noMercy))}">
+          ${faceHtml(card, noMercy)}
         </button>`;
       })
       .join('');
@@ -429,10 +539,122 @@ export function render(ctx) {
   handEl.querySelectorAll('.hand-card').forEach((btn) => {
     btn.addEventListener('click', () => onHandCardClick(ctx, btn, moves, playSet, myTurn));
   });
+
+  const addedCards = !newDeal && prevHand && iDrewCards ? diffHandCards(prevHand, view.hand) : [];
+  if (addedCards.length) animateDrawnCards(handEl, addedCards);
+}
+
+function animateDrawnCards(handEl, addedCards) {
+  const deckEl = document.querySelector('#uno-draw .card.back');
+  if (!deckEl || !handEl) return;
+  const deckRect = deckEl.getBoundingClientRect();
+  if (deckRect.width < 2) return;
+  const buttons = Array.from(handEl.querySelectorAll('.hand-card'));
+  const used = new Set();
+  const targets = [];
+  for (const card of addedCards) {
+    for (let i = buttons.length - 1; i >= 0; i--) {
+      if (!used.has(i) && buttons[i].dataset.card === card) {
+        used.add(i);
+        targets.push(buttons[i]);
+        break;
+      }
+    }
+  }
+  if (!targets.length) return;
+  targets.forEach((btn) => btn.classList.add('uno-draw-pending'));
+  const step = Math.max(34, Math.min(88, 680 / targets.length));
+  targets.forEach((btn, index) => {
+    const rect = btn.getBoundingClientRect();
+    if (!rect.width) return;
+    const delay = index * step;
+    const clone = btn.cloneNode(true);
+    clone.classList.remove('uno-draw-pending', 'playable', 'dim', 'uno-draw-landed');
+    clone.classList.add('uno-fly-clone');
+    if (typeof clone.animate !== 'function') {
+      btn.classList.remove('uno-draw-pending');
+      return;
+    }
+    const dx = deckRect.left + deckRect.width / 2 - (rect.left + rect.width / 2);
+    const dy = deckRect.top + deckRect.height / 2 - (rect.top + rect.height / 2);
+    const scale = Math.max(0.82, deckRect.width / rect.width);
+    Object.assign(clone.style, {
+      position: 'fixed',
+      left: `${rect.left}px`,
+      top: `${rect.top}px`,
+      width: `${rect.width}px`,
+      height: `${rect.height}px`,
+      margin: '0',
+      zIndex: '70',
+      pointerEvents: 'none',
+      fontSize: getComputedStyle(btn).fontSize,
+    });
+    clone.style.setProperty('--i', '0');
+    document.body.appendChild(clone);
+    drawAnimClones.push(clone);
+    const anim = clone.animate(
+      [
+        { transform: `translate(${dx}px, ${dy}px) rotate(-12deg) scale(${scale})`, opacity: 0 },
+        { transform: `translate(${dx * 0.52}px, ${dy * 0.52 - 24}px) rotate(-5deg) scale(${scale * 1.04})`, opacity: 1, offset: 0.46 },
+        { transform: 'translate(0, 0) rotate(0deg) scale(1)', opacity: 1 },
+      ],
+      { duration: 250, delay, easing: 'cubic-bezier(0.2, 0.82, 0.3, 1)', fill: 'both' }
+    );
+    if (delay === 0) playCardDealSound();
+    else scheduleAnim(() => playCardDealSound(), delay);
+    scheduleAnim(() => {
+      btn.classList.remove('uno-draw-pending');
+      btn.classList.add('uno-draw-landed');
+      scheduleAnim(() => btn.classList.remove('uno-draw-landed'), 300);
+    }, delay + 242);
+    anim.finished.then(() => clone.remove()).catch(() => clone.remove());
+  });
+}
+
+function flyPlayedCard(button, card) {
+  if (!button) return;
+  const target = document.querySelector('.uno-pile-card-wrap .card.mini.uno-card');
+  if (!target) return;
+  const from = button.getBoundingClientRect();
+  const to = target.getBoundingClientRect();
+  if (!from.width || !to.width) return;
+  const clone = button.cloneNode(true);
+  clone.classList.remove('playable', 'dim', 'uno-draw-pending', 'uno-draw-landed', 'playing');
+  clone.classList.add('uno-fly-play');
+  if (typeof clone.animate !== 'function') return;
+  Object.assign(clone.style, {
+    position: 'fixed',
+    left: `${from.left}px`,
+    top: `${from.top}px`,
+    width: `${from.width}px`,
+    height: `${from.height}px`,
+    margin: '0',
+    zIndex: '70',
+    pointerEvents: 'none',
+    transformOrigin: '50% 50%',
+    fontSize: getComputedStyle(button).fontSize,
+  });
+  clone.style.setProperty('--i', '0');
+  document.body.appendChild(clone);
+  button.style.opacity = '0';
+  const dx = to.left + to.width / 2 - (from.left + from.width / 2);
+  const dy = to.top + to.height / 2 - (from.top + from.height / 2);
+  const scale = to.width / from.width;
+  const anim = clone.animate(
+    [
+      { transform: 'translate(0, 0) rotate(0deg) scale(1)', opacity: 1 },
+      { transform: `translate(${dx * 0.5}px, ${dy * 0.38 - 46}px) rotate(-10deg) scale(${Math.max(1, scale * 0.92)})`, opacity: 1, offset: 0.48 },
+      { transform: `translate(${dx}px, ${dy}px) rotate(5deg) scale(${scale})`, opacity: 1 },
+    ],
+    { duration: 320, easing: 'cubic-bezier(0.22, 0.82, 0.3, 1)', fill: 'forwards' }
+  );
+  anim.finished.then(() => clone.remove()).catch(() => clone.remove());
+  playCardPlaySound({ special: isSpecialCard(card) });
 }
 
 function onHandCardClick(ctx, button, moves, playSet, myTurn) {
   unlockAudio();
+  if (ctx.app && ctx.app.actionPending) return;
   const { view } = ctx;
   if (!view || view.phase !== 'playing') return;
   if (!myTurn) {
@@ -457,7 +679,8 @@ function onHandCardClick(ctx, button, moves, playSet, myTurn) {
       return;
     }
   }
-  ctx.dispatchWithAnimation(button, { type: 'play', card });
+  flyPlayedCard(button, card);
+  ctx.dispatchWithAnimation(button, { type: 'play', card }, { delay: 330, animate: false });
 }
 
 function openColorChoice(ctx, card, button) {
@@ -476,9 +699,11 @@ function openColorChoice(ctx, card, button) {
     onMount(root) {
       root.querySelectorAll('.uno-color-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
+          if (ctx.app && ctx.app.actionPending) return;
           const color = btn.dataset.color;
           ctx.closeModal();
-          ctx.dispatchWithAnimation(button, { type: 'play', card, color });
+          flyPlayedCard(button, card);
+          ctx.dispatchWithAnimation(button, { type: 'play', card, color }, { delay: 330, animate: false });
         });
       });
     },
@@ -503,9 +728,11 @@ function openSwapChoice(ctx, card, button, targets) {
     onMount(root) {
       root.querySelectorAll('.uno-swap-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
+          if (ctx.app && ctx.app.actionPending) return;
           const swapWith = btn.dataset.swap;
           ctx.closeModal();
-          ctx.dispatchWithAnimation(button, { type: 'play', card, swapWith });
+          flyPlayedCard(button, card);
+          ctx.dispatchWithAnimation(button, { type: 'play', card, swapWith }, { delay: 330, animate: false });
         });
       });
     },
@@ -645,7 +872,7 @@ export function openResults(ctx) {
         ? handCards
             .map(
               (card) =>
-                `<div class="card mini uno-card uno-${colorKeyOf(card)}${cardKindClass(card)}">${faceHtml(card)}</div>`
+                `<div class="card mini uno-card uno-${colorKeyOf(card)}${cardKindClass(card)}">${faceHtml(card, view.ruleset === 'noMercy')}</div>`
             )
             .join('')
         : `<span class="none">${isWinner ? 'Habis! 🎉' : isElim ? 'Tersingkir (Mercy)' : 'Tidak ada kartu'}</span>`;
