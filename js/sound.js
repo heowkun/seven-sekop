@@ -194,6 +194,43 @@ export function playCardDrawSound(count = 1) {
   }
 }
 
+export function playCardDealSound() {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = getNoiseBuffer(ctx);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(2200, now);
+    filter.frequency.exponentialRampToValueAtTime(1150, now + 0.045);
+    filter.Q.setValueAtTime(1.1, now);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.12, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(now);
+    src.stop(now + 0.06);
+
+    const tick = ctx.createOscillator();
+    tick.type = 'triangle';
+    tick.frequency.setValueAtTime(430, now);
+    tick.frequency.exponentialRampToValueAtTime(640, now + 0.03);
+    const tg = ctx.createGain();
+    tg.gain.setValueAtTime(0.06, now);
+    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+    tick.connect(tg);
+    tg.connect(ctx.destination);
+    tick.start(now);
+    tick.stop(now + 0.045);
+  } catch (e) {
+    void e;
+  }
+}
+
 export function playCardDiscardSound() {
   const ctx = getAudioContext();
   if (!ctx) return;
