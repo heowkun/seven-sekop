@@ -125,6 +125,29 @@ test('adapter Kartu Warna: settings, state, view, dan aksi', () => {
   assert.equal(state.ruleset, 'classic');
 });
 
+test('adapter Kartu Warna: aksi playMany meneruskan semua kartu dan warna ke engine', () => {
+  const state = uno.createState(
+    [{ id: 'p1', name: 'A' }, { id: 'p2', name: 'B' }],
+    { target: 500, ruleset: 'noMercy' }
+  );
+  state.hands.p1 = ['W+6', 'W+10', 'G1'];
+  state.hands.p2 = ['Y1', 'Y2'];
+  state.discard = ['R5'];
+  state.color = 'R';
+  state.turn = 'p1';
+  state.deck = ['B1', 'B2', 'B3', 'B4'];
+  state.drawStack = null;
+  const bad = uno.handleAction(state, 'p1', { type: 'playMany', cards: 'W+6', color: 'G' });
+  assert.equal(bad.ok, false);
+  const res = uno.handleAction(state, 'p1', { type: 'playMany', cards: ['W+6', 'W+10'], color: 'G' });
+  assert.equal(res.ok, true);
+  assert.equal(res.multi, 2);
+  assert.deepEqual(state.drawStack, { total: 16, last: 10 });
+  assert.equal(state.color, 'G');
+  assert.equal(state.turn, 'p2');
+  assert.deepEqual(state.hands.p1, ['G1']);
+});
+
 test('adapter Kartu Warna: mode No Mercy, unlimited pemain, swapWith, takeDraw, dan roundEnd', () => {
   const players = Array.from({ length: 8 }, (_, i) => ({ id: 'p' + (i + 1), name: 'P' + (i + 1), isBot: i > 0 }));
   const state = uno.createState(players, { target: 250, ruleset: 'noMercy' });
