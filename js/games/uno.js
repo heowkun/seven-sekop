@@ -4,12 +4,14 @@ import {
   isWild,
   cardColor,
   cardLabel,
+  drawValue,
   normalizeUnoRuleset,
   createUnoMatch,
   startNextUnoRound,
   resetUnoMatch,
   legalMoves,
   playUnoCard,
+  playUnoCards,
   drawUnoCard,
   passUnoTurn,
   takeDrawStack,
@@ -171,6 +173,11 @@ export function handleAction(state, playerId, action) {
     return playUnoCard(state, playerId, String(action.card || ''), color, Math.random, !!action.uno, {
       swapWith: action.swapWith || null,
     });
+  }
+  if (action.type === 'playMany') {
+    const cards = Array.isArray(action.cards) ? action.cards.map((card) => String(card || '')) : [];
+    const color = COLORS.includes(action.color) ? action.color : null;
+    return playUnoCards(state, playerId, cards, color, Math.random, !!action.uno);
   }
   if (action.type === 'draw') return drawUnoCard(state, playerId);
   if (action.type === 'takeDraw') return takeDrawStack(state, playerId);
@@ -652,6 +659,206 @@ function flyPlayedCard(button, card) {
   playCardPlaySound({ special: isSpecialCard(card) });
 }
 
+function flyPlayedGroup(buttons, cards) {
+  const target = document.querySelector('.uno-pile-card-wrap .card.mini.uno-card');
+  const n = Math.min(buttons.length, cards.length);
+  const step = n > 1 ? Math.min(90, 360 / (n - 1)) : 0;
+  let maxDelay = 0;
+  if (target) {
+    const to = target.getBoundingClientRect();
+    if (to.width) {
+      for (let i = 0; i < n; i++) {
+        const button = buttons[i];
+        const card = cards[i];
+        if (!button || typeof button.animate !== 'function') continue;
+        const from = button.getBoundingClientRect();
+        if (!from.width) continue;
+        const clone = button.cloneNode(true);
+        clone.classList.remove('playable', 'dim', 'uno-draw-pending', 'uno-draw-landed', 'playing');
+        clone.classList.add('uno-fly-play');
+        Object.assign(clone.style, {
+          position: 'fixed',
+          left: `${from.left}px`,
+          top: `${from.top}px`,
+          width: `${from.width}px`,
+          height: `${from.height}px`,
+          margin: '0',
+          zIndex: `${70 + i}`,
+          pointerEvents: 'none',
+          transformOrigin: '50% 50%',
+          fontSize: getComputedStyle(button).fontSize,
+        });
+        clone.style.setProperty('--i', '0');
+        document.body.appendChild(clone);
+        button.style.opacity = '0';
+        const delay = i * step;
+        maxDelay = Math.max(maxDelay, delay);
+        const dx = to.left + to.width / 2 - (from.left + from.width / 2);
+        const dy = to.top + to.height / 2 - (from.top + from.height / 2);
+        const scale = to.width / from.width;
+        const anim = clone.animate(
+          [
+            { transform: 'translate(0, 0) rotate(0deg) scale(1)', opacity: 1 },
+            { transform: `translate(${dx * 0.5}px, ${dy * 0.38 - 46}px) rotate(${-10 + (i % 3) * 3}deg) scale(${Math.max(1, scale * 0.92)})`, opacity: 1, offset: 0.48 },
+            { transform: `translate(${dx}px, ${dy}px) rotate(${5 - (i % 2) * 4}deg) scale(${scale})`, opacity: 1 },
+          ],
+          { duration: 320, delay, easing: 'cubic-bezier(0.22, 0.82, 0.3, 1)', fill: 'forwards' }
+        );
+        anim.finished.then(() => clone.remove()).catch(() => clone.remove());
+      }
+    }
+  }
+  playCardPlaySound({ special: true });
+  return 320 + maxDelay + 20;
+}
+
+function pickGroupButtons(cards) {
+  const buttons = Array.from(document.querySelectorAll('#hand .hand-card'));
+  const used = new Set();
+  const picked = [];
+  for (const card of cards) {
+    for (let i = 0; i < buttons.length; i++) {
+      if (!used.has(i) && buttons[i].dataset.card === card) {
+        used.add(i);
+        picked.push({ button: buttons[i], card });
+        break;
+      }
+    }
+  }
+  return picked;
+}
+
+function groupSummary(group, noMercy) {
+  const n = group.cards.length;
+  if (group.kind === 'plus') {
+    const total = group.cards.reduce((sum, card) => sum + drawValue(card), 0);
+    const colors = [...new Set(group.cards.map((card) => cardColor(card)))];
+    const colorNote = colors.length > 1 ? ' Karena warnanya berbeda, kamu akan memilih warna aktif setelahnya.' : '';
+    return `${n} kartu +${group.value} dikeluarkan sekaligus dengan total tarikan +${total}.${colorNote}`;
+  }
+  const total = group.cards.reduce((sum, card) => sum + drawValue(card), 0);
+  const flips = group.cards.filter((card) => card === 'WR4').length;
+  const roulettes = group.cards.filter((card) => card === 'WRO').length;
+  const parts = [];
+  if (total > 0) parts.push(`total tarikan +${total}`);
+  if (noMercy && flips > 0) parts.push(flips % 2 ? 'arah permainan dibalik' : 'arah permainan tidak berubah');
+  if (noMercy && roulettes > 0) parts.push(roulettes === 1 ? 'roulette dijalankan sekali' : `roulette dijalankan ${roulettes} kali`);
+  const detail = parts.length ? ` Efeknya digabung: ${parts.join(', ')}.` : '';
+  return `${n} kartu hitam dikeluarkan sekaligus dengan satu warna aktif pilihanmu.${detail}`;
+}
+
+function openMultiChoice(ctx, button, card, group) {
+  const noMercy = ctx.view.ruleset === 'noMercy';
+  const n = group.cards.length;
+  const preview = group.cards
+    .map(
+      (c) =>
+        `<div class="card mini uno-card uno-${colorKeyOf(c)}${cardKindClass(c)}" aria-hidden="true">${faceHtml(c, noMercy)}</div>`
+    )
+    .join('');
+  const title = group.kind === 'wild' ? `Main Semua ${n} Kartu Hitam?` : `Main Semua ${n} Kartu +${group.value}?`;
+  ctx.openModal({
+    title,
+    subtitle: 'Kamu punya beberapa kartu yang bisa dimainkan bersamaan. Mau dikeluarkan semua atau satu per satu?',
+    narrow: true,
+    bodyHtml: `
+      <div class="uno-multi-preview">${preview}</div>
+      <p class="uno-multi-summary">${groupSummary(group, noMercy)}</p>
+      <div class="uno-multi-actions">
+        <button type="button" class="btn btn-primary uno-multi-btn" id="uno-multi-all">Main semua (${n} kartu)</button>
+        <button type="button" class="btn btn-ghost uno-multi-btn" id="uno-multi-one">Main 1 kartu saja</button>
+      </div>`,
+    footerHtml: '<button type="button" class="btn btn-ghost" data-modal-dismiss="1">Batal</button>',
+    onMount(root) {
+      const allBtn = root.querySelector('#uno-multi-all');
+      const oneBtn = root.querySelector('#uno-multi-one');
+      if (allBtn) {
+        allBtn.addEventListener('click', () => {
+          if (ctx.app && ctx.app.actionPending) return;
+          ctx.closeModal();
+          startGroupPlay(ctx, group);
+        });
+      }
+      if (oneBtn) {
+        oneBtn.addEventListener('click', () => {
+          if (ctx.app && ctx.app.actionPending) return;
+          ctx.closeModal();
+          playSingleCard(ctx, button, card);
+        });
+      }
+    },
+  });
+}
+
+function startGroupPlay(ctx, group) {
+  if (group.kind === 'wild') {
+    openGroupColorChoice(ctx, group, COLORS);
+    return;
+  }
+  const colors = [...new Set(group.cards.map((card) => cardColor(card)))];
+  if (colors.length > 1) openGroupColorChoice(ctx, group, colors);
+  else dispatchGroupPlay(ctx, group, colors[0]);
+}
+
+function openGroupColorChoice(ctx, group, colors) {
+  const allWild = group.kind === 'wild';
+  const n = group.cards.length;
+  const buttons = colors
+    .map(
+      (color) =>
+        `<button type="button" class="uno-color-btn uno-${color}" data-color="${color}"><span class="uno-color-dot" style="background:${COLOR_HEX[color]}"></span>${COLOR_NAMES[color]}</button>`
+    )
+    .join('');
+  ctx.openModal({
+    title: allWild ? `Pilih Warna untuk ${n} Kartu Hitam` : 'Pilih Warna Aktif',
+    subtitle: allWild
+      ? 'Satu warna ini dipakai untuk semua kartu hitam yang dimainkan bersamaan.'
+      : 'Kartu + berbeda warna dimainkan sekaligus; pilih warna yang aktif di meja setelahnya.',
+    narrow: true,
+    bodyHtml: `<div class="uno-color-grid">${buttons}</div>`,
+    footerHtml: '<button type="button" class="btn btn-ghost" data-modal-dismiss="1">Batal</button>',
+    onMount(root) {
+      root.querySelectorAll('.uno-color-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (ctx.app && ctx.app.actionPending) return;
+          const color = btn.dataset.color;
+          ctx.closeModal();
+          dispatchGroupPlay(ctx, group, color);
+        });
+      });
+    },
+  });
+}
+
+function dispatchGroupPlay(ctx, group, color) {
+  if (ctx.app && ctx.app.actionPending) return;
+  const picked = pickGroupButtons(group.cards);
+  if (!picked.length) return;
+  const delay = flyPlayedGroup(picked.map((x) => x.button), picked.map((x) => x.card));
+  ctx.dispatchWithAnimation(
+    picked[0].button,
+    { type: 'playMany', cards: group.cards.slice(), color: color || null },
+    { delay, animate: false }
+  );
+}
+
+function playSingleCard(ctx, button, card) {
+  const { view } = ctx;
+  if (isWild(card)) {
+    openColorChoice(ctx, card, button);
+    return;
+  }
+  if (view.ruleset === 'noMercy' && card.slice(1) === '7' && view.hand.length > 1) {
+    const targets = view.players.filter((p) => p.id !== view.myId && !p.eliminated);
+    if (targets.length > 0) {
+      openSwapChoice(ctx, card, button, targets);
+      return;
+    }
+  }
+  flyPlayedCard(button, card);
+  ctx.dispatchWithAnimation(button, { type: 'play', card }, { delay: 330, animate: false });
+}
+
 function onHandCardClick(ctx, button, moves, playSet, myTurn) {
   unlockAudio();
   if (ctx.app && ctx.app.actionPending) return;
@@ -668,19 +875,12 @@ function onHandCardClick(ctx, button, moves, playSet, myTurn) {
     else ctx.toast('Kartu harus cocok warna atau angka/simbol dengan kartu atas');
     return;
   }
-  if (isWild(card)) {
-    openColorChoice(ctx, card, button);
+  const group = (moves.groups || []).find((g) => g.cards.includes(card));
+  if (group) {
+    openMultiChoice(ctx, button, card, group);
     return;
   }
-  if (view.ruleset === 'noMercy' && card.slice(1) === '7' && view.hand.length > 1) {
-    const targets = view.players.filter((p) => p.id !== view.myId && !p.eliminated);
-    if (targets.length > 0) {
-      openSwapChoice(ctx, card, button, targets);
-      return;
-    }
-  }
-  flyPlayedCard(button, card);
-  ctx.dispatchWithAnimation(button, { type: 'play', card }, { delay: 330, animate: false });
+  playSingleCard(ctx, button, card);
 }
 
 function openColorChoice(ctx, card, button) {
@@ -824,6 +1024,7 @@ function classicRulesHtml() {
       <li>Mainkan kartu yang <strong>warnanya sama</strong> dengan warna aktif, atau <strong>angka/simbolnya sama</strong> dengan kartu atas. Kartu <strong>Wild</strong> dan <strong>Wild +4</strong> selalu bisa dimainkan.</li>
       <li><strong>Skip</strong> (⊘) melewati pemain berikutnya. <strong>Putar</strong> (⇄) membalik arah; jika hanya 2 pemain, berarti pemain itu main lagi.</li>
       <li><strong>+2</strong>: pemain berikutnya menarik 2 kartu dan gilirannya dilewati. <strong>Wild +4</strong>: pilih warna, pemain berikutnya menarik 4 kartu dan dilewati.</li>
+      <li><strong>Main semua kartu kembar:</strong> jika kamu punya beberapa kartu <strong>+2</strong> (warna bebas) atau beberapa kartu hitam (Wild / Wild +4), saat mengklik salah satunya kamu bisa memilih <strong>Main 1 kartu</strong> atau <strong>Main semua</strong>. Semua +2 menagih total tarikan +4 ke pemain berikutnya; kartu hitam memakai satu warna pilihan dan total tarikannya digabung. Kartu + berbeda nilai tidak bisa digabung, dan kartu + berwarna tidak digabung dengan kartu hitam.</li>
       <li>Tidak punya kartu cocok? Tekan <strong>Tarik Kartu</strong>. Kalau kartu tarikan cocok, kamu boleh langsung memainkannya atau menekan <strong>Lewati</strong>; kalau tidak cocok, giliran otomatis lewat. Boleh juga menarik walau punya kartu cocok.</li>
       <li><strong>UNO!</strong> Saat kartumu tinggal 1, tekan tombol <strong>UNO!</strong> untuk aman. Tidak ada pengumuman otomatis — kalau kamu lupa, pemain lain bisa menekan tombol UNO! dan kamu dihukum menarik <strong>3 kartu</strong>. Pantau jumlah kartu lawan!</li>
       <li><strong>Poin kartu sisa</strong> (diberikan ke pemenang putaran): angka = nilainya, Skip/Putar/+2 = 20, Wild & Wild +4 = 50.</li>
@@ -843,6 +1044,7 @@ function noMercyRulesHtml() {
       <li><strong>+4 Balik</strong>: membalik arah permainan lalu menumpuk +4. Bila aktif hanya 2 pemain, giliran tumpukan kembali kepadamu sendiri.</li>
       <li><strong>Warna Roulette</strong>: pilih warna; pemain berikutnya menarik kartu satu per satu sampai muncul kartu non-wild berwarna itu (lalu gilirannya diteruskan).</li>
       <li><strong>Mercy:</strong> siapa pun yang tangannya mencapai <strong>25 kartu</strong> langsung tersingkir dari putaran itu (tangannya dibuang). Ronde berakhir saat tinggal satu pemain aktif. Semua pemain kembali ikut di putaran berikutnya.</li>
+      <li><strong>Main semua kartu kembar:</strong> beberapa kartu <strong>+</strong> dengan nilai sama (warna bebas) atau beberapa <strong>kartu hitam</strong> (Wild) bisa dikeluarkan sekaligus lewat pilihan setelah kartu diklik. Efeknya digabung: total tarikan dijumlahkan, batas tumpukan memakai nilai tertinggi, +4 Balik membalik arah, Warna Roulette dijalankan, dan semua kartu hitam memakai satu warna pilihan. Saat ada tumpukan tarik, hanya kartu tarik yang memenuhi syarat yang ikut digabung. Kartu + berbeda nilai tidak bisa digabung; kartu + berwarna tidak digabung dengan kartu hitam.</li>
       <li>Aturan umum lain sama: cocokkan warna/angka/simbol, kartu Wild selalu bisa dimainkan, tarik 1 kartu bila tidak ada yang cocok, dan hukum <strong>UNO!</strong> +3 kartu bila lupa. Poin kartu sisa: angka = nilainya, Skip/Putar/+2/+4/Buang Semua/Lewati Semua = 20, semua Wild = 50.</li>
       <li>Jumlah pemain tidak dibatasi — deck digandakan otomatis sesuai jumlah pemain.</li>
     </ul>`;
