@@ -7,6 +7,7 @@ import * as ludo from '../js/games/ludo.js';
 import * as truf from '../js/games/truf.js';
 import * as kartu41 from '../js/games/kartu41.js';
 import * as tebakKata from '../js/games/tebak-kata.js';
+import * as blackjack from '../js/games/blackjack.js';
 import { viewForPlayer, playCard } from '../js/rules.js';
 import { isRoyalRank, playingCardFaceHtml } from '../js/card-art.js';
 
@@ -30,8 +31,8 @@ const REQUIRED = [
 
 test('registry game: default Seven Sekop, id unik, kontrak adapter lengkap', () => {
   assert.equal(DEFAULT_GAME_ID, 'seven-sekop');
-  assert.equal(GAME_LIST.length, 6);
-  assert.deepEqual(Object.keys(GAMES).sort(), ['kartu41', 'ludo', 'seven-sekop', 'tebak-kata', 'truf', 'uno']);
+  assert.equal(GAME_LIST.length, 7);
+  assert.deepEqual(Object.keys(GAMES).sort(), ['blackjack', 'kartu41', 'ludo', 'seven-sekop', 'tebak-kata', 'truf', 'uno']);
   const ids = new Set();
   for (const game of GAME_LIST) {
     const { meta } = game;
@@ -487,6 +488,112 @@ test('adapter Tebak Kata: settings, state, view, aksi, timer, bot, dan reset', (
   assert.equal(state.round, 1);
   assert.equal(state.players.every((p) => p.score === 0), true);
   assert.ok(tebakKata.nextTimer(state).ms > 0);
+});
+
+test('adapter Blackjack: settings, state, view, aksi, bot, hasil, dan reset', () => {
+  assert.deepEqual(blackjack.defaultSettings(), { target: 100 });
+  assert.deepEqual(blackjack.normalizeSettings({ target: 5 }), { target: 50 });
+  assert.deepEqual(blackjack.normalizeSettings({ target: 9999 }), { target: 1000 });
+  assert.deepEqual(blackjack.normalizeSettings({}), { target: 100 });
+  assert.equal(blackjack.meta.id, 'blackjack');
+  assert.equal(blackjack.meta.title, 'Blackjack');
+  assert.equal(blackjack.meta.minPlayers, 2);
+  assert.equal(blackjack.meta.maxPlayers, 6);
+
+  let seed = 424242;
+  const rng = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const players = [1, 2, 3].map((i) => ({ id: 'p' + i, name: 'P' + i, isBot: i > 1 }));
+  const state = blackjack.createState(players, { target: 120 }, rng);
+  assert.equal(state.target, 120);
+  assert.equal(state.phase, 'playing');
+  assert.equal(state.players.every((p) => p.score === 0), true);
+
+  const view = blackjack.viewForPlayer(state, 'p1', {
+    connected: { p1: true, p2: true, p3: false },
+    extra: { code: 'BJKT', hostId: 'p1', gameId: 'blackjack' },
+  });
+  assert.equal(view.myId, 'p1');
+  assert.equal(view.code, 'BJKT');
+  assert.equal(view.hostId, 'p1');
+  assert.equal(view.gameId, 'blackjack');
+  assert.equal(view.myCards.length, 2);
+  assert.equal(view.players.length, 3);
+  assert.equal(view.players.find((p) => p.id === 'p3').connected, false);
+  assert.equal('hands' in view, false);
+  assert.equal(view.myResult, null);
+  assert.equal(view.lastRound, null);
+  assert.equal(view.dealer.cards.length, 1, 'kartu tertutup bandar tidak dikirim selama bermain');
+  assert.equal(view.dealer.hidden, 1);
+  assert.equal(blackjack.resultsKey(view), null);
+  assert.equal(blackjack.resultsDelayMs(view), 0);
+  assert.equal(blackjack.botDelayMs(state, { type: 'start' }, null) > 0, true);
+  assert.equal(blackjack.botDelayMs(state, { type: 'hit' }, null) > 0, true);
+  assert.equal(blackjack.botDelayMs(state, { type: 'stand' }, null) > 0, true);
+  assert.equal(blackjack.botDelayMs(state, { type: 'double' }, null) > 0, true);
+
+  assert.equal(blackjack.handleAction(state, 'p1', { type: 'nope' }).ok, false);
+  assert.equal(blackjack.handleAction(state, 'p1', null).ok, false);
+  const actor = state.turn;
+  const other = actor === 'p1' ? 'p2' : 'p1';
+  assert.equal(blackjack.handleAction(state, other, { type: 'hit' }).ok, false);
+  assert.equal(blackjack.botAction(state, other), null);
+
+  let guard = 0;
+  let sawRoundEnd = false;
+  let sawTurnAction = false;
+  while (state.phase !== 'gameEnd' && guard < 6000) {
+    guard += 1;
+    if (state.phase === 'roundEnd') {
+      sawRoundEnd = true;
+      const doneView = blackjack.viewForPlayer(state, 'p1', { extra: { code: 'BJKT', hostId: 'p1', gameId: 'blackjack' } });
+      assert.ok(blackjack.resultsKey(doneView));
+      assert.equal(doneView.phase, 'roundEnd');
+      assert.equal(doneView.dealer.hidden, 0);
+      assert.equal(doneView.dealer.cards.length >= 2, true);
+      assert.ok(doneView.lastRound);
+      assert.equal(doneView.myResult, state.results.p1);
+      const next = blackjack.nextRound(state, rng);
+      assert.equal(next.ok, true);
+      assert.equal(state.phase, 'playing');
+      continue;
+    }
+    const turnPlayer = state.turn;
+    assert.ok(turnPlayer);
+    const action = blackjack.botAction(state, turnPlayer);
+    assert.ok(action && typeof action.type === 'string');
+    const turnView = blackjack.viewForPlayer(state, turnPlayer, {});
+    assert.equal(turnView.phase, 'playing');
+    assert.equal(turnView.dealer.cards.length, 1);
+    assert.equal(turnView.lastRound, null);
+    assert.equal(blackjack.resultsKey(turnView), null);
+    const res = blackjack.handleAction(state, turnPlayer, action, rng);
+    assert.equal(res.ok, true, `aksi bot Blackjack gagal: ${JSON.stringify(action)} -> ${res.error || ''}`);
+    if (action.type === 'double') {
+      assert.ok(state.bets[turnPlayer] === 20 || state.phase !== 'playing');
+    }
+    sawTurnAction = true;
+  }
+  assert.equal(guard < 6000, true, 'simulasi bot adapter Blackjack tidak selesai');
+  assert.equal(state.phase, 'gameEnd');
+  assert.equal(sawRoundEnd, true);
+  assert.equal(sawTurnAction, true);
+  const finalView = blackjack.viewForPlayer(state, 'p1', { extra: { code: 'BJKT', hostId: 'p1', gameId: 'blackjack' } });
+  assert.equal(finalView.phase, 'gameEnd');
+  assert.ok(finalView.lastRound && finalView.lastRound.championId);
+  assert.ok(blackjack.resultsKey(finalView));
+  assert.equal(blackjack.nextRound(state).ok, false);
+  assert.equal(blackjack.handleAction(state, 'p1', { type: 'hit' }).ok, false);
+
+  const resetRes = blackjack.reset(state);
+  assert.equal(resetRes.ok, true);
+  assert.equal(state.phase, 'playing');
+  assert.equal(state.round, 1);
+  assert.equal(state.players.every((p) => p.score === 0), true);
+  assert.equal(state.lastRound, null);
+  assert.equal(blackjack.resetViewState(), undefined);
 });
 
 test('engine 7S tetap kompatibel dengan adapter', () => {
