@@ -380,6 +380,7 @@ export function render(ctx) {
   const myTurn = view.phase === 'playing' && view.turn === view.myId;
   const moves = legalMoves(clientStateFor(view), view.myId);
   const playSet = new Set(moves.plays);
+  const groupSet = new Set((moves.groups || []).flatMap((g) => g.cards));
   const turnPlayer = view.players.find((p) => p.id === view.turn);
   const stack = view.drawStack;
 
@@ -532,7 +533,7 @@ export function render(ctx) {
   } else {
     handEl.innerHTML = view.hand
       .map((card, index) => {
-        const playable = myTurn && playSet.has(card);
+        const playable = myTurn && (playSet.has(card) || groupSet.has(card));
         const key = colorKeyOf(card);
         const cls = ['card', 'hand-card', 'uno-card', 'uno-' + key + cardKindClass(card), playable ? 'playable' : '', !playable && myTurn ? 'dim' : '']
           .filter(Boolean)
@@ -752,7 +753,7 @@ function groupSummary(group, noMercy) {
   return `${n} kartu hitam dikeluarkan sekaligus dengan satu warna aktif pilihanmu.${detail}`;
 }
 
-function openMultiChoice(ctx, button, card, group) {
+function openMultiChoice(ctx, button, card, group, singleCard = card) {
   const noMercy = ctx.view.ruleset === 'noMercy';
   const n = group.cards.length;
   const preview = group.cards
@@ -793,7 +794,10 @@ function openMultiChoice(ctx, button, card, group) {
         oneBtn.addEventListener('click', () => {
           if (ctx.app && ctx.app.actionPending) return;
           ctx.closeModal();
-          playSingleCard(ctx, button, card);
+          const singleBtn = singleCard === card
+            ? button
+            : document.querySelector(`#hand .hand-card[data-card="${singleCard}"]`) || button;
+          playSingleCard(ctx, singleBtn, singleCard);
         });
       }
     },
@@ -842,12 +846,17 @@ function openGroupColorChoice(ctx, group, colors) {
 
 function dispatchGroupPlay(ctx, group, color) {
   if (ctx.app && ctx.app.actionPending) return;
-  const picked = pickGroupButtons(group.cards);
+  const cards = group.cards.slice();
+  if (color && group.kind !== 'wild') {
+    // Kartu berwarna pilihan ditaruh paling akhir agar kartu atas meja sewarna dengan warna aktif.
+    cards.sort((a, b) => (cardColor(a) === color ? 1 : 0) - (cardColor(b) === color ? 1 : 0));
+  }
+  const picked = pickGroupButtons(cards);
   if (!picked.length) return;
   const delay = flyPlayedGroup(picked.map((x) => x.button), picked.map((x) => x.card));
   ctx.dispatchWithAnimation(
     picked[0].button,
-    { type: 'playMany', cards: group.cards.slice(), color: color || null },
+    { type: 'playMany', cards, color: color || null },
     { delay, animate: false }
   );
 }
@@ -879,15 +888,16 @@ function onHandCardClick(ctx, button, moves, playSet, myTurn) {
     return;
   }
   const card = button.dataset.card;
-  if (!playSet.has(card)) {
+  const group = (moves.groups || []).find((g) => g.cards.includes(card));
+  if (!playSet.has(card) && !group) {
     if (view.drawStack) ctx.toast(`Tumpuk kartu tarik +${view.drawStack.last} atau lebih, atau ambil penalti`);
     else if (view.drawnCard) ctx.toast('Setelah menarik, hanya kartu tarikan yang boleh dimainkan');
     else ctx.toast('Kartu harus cocok warna atau angka/simbol dengan kartu atas');
     return;
   }
-  const group = (moves.groups || []).find((g) => g.cards.includes(card));
   if (group) {
-    openMultiChoice(ctx, button, card, group);
+    const singleCard = playSet.has(card) ? card : (group.cards.find((c) => playSet.has(c)) || card);
+    openMultiChoice(ctx, button, card, group, singleCard);
     return;
   }
   playSingleCard(ctx, button, card);
@@ -1034,7 +1044,7 @@ function classicRulesHtml() {
       <li>Mainkan kartu yang <strong>warnanya sama</strong> dengan warna aktif, atau <strong>angka/simbolnya sama</strong> dengan kartu atas. Kartu <strong>Wild</strong> dan <strong>Wild +4</strong> selalu bisa dimainkan.</li>
       <li><strong>Skip</strong> (⊘) melewati pemain berikutnya. <strong>Putar</strong> (⇄) membalik arah; jika hanya 2 pemain, berarti pemain itu main lagi.</li>
       <li><strong>+2</strong>: pemain berikutnya menarik 2 kartu dan gilirannya dilewati. <strong>Wild +4</strong>: pilih warna, pemain berikutnya menarik 4 kartu dan dilewati.</li>
-      <li><strong>Main semua kartu kembar:</strong> jika kamu punya beberapa <strong>kartu angka sama</strong> (warna bebas), beberapa kartu <strong>+2</strong> (warna bebas), atau beberapa kartu hitam (Wild / Wild +4), saat mengklik salah satunya kamu bisa memilih <strong>Main 1 kartu</strong> atau <strong>Main semua</strong>. Semua kartu angka sama dikeluarkan sekaligus; jika warnanya berbeda, pilih satu warna aktif dari warna kartu yang dimainkan. Semua +2 menagih total tarikan +4 ke pemain berikutnya; kartu hitam memakai satu warna pilihan dan total tarikannya digabung. Kartu + berbeda nilai tidak bisa digabung, dan kartu + berwarna tidak digabung dengan kartu hitam.</li>
+      <li><strong>Main semua kartu kembar:</strong> jika kamu punya beberapa <strong>kartu angka sama</strong> (warna bebas), beberapa kartu <strong>+2</strong> (warna bebas), atau beberapa kartu hitam (Wild / Wild +4), saat mengklik salah satunya kamu bisa memilih <strong>Main 1 kartu</strong> atau <strong>Main semua</strong>. Cukup salah satu kartu angka itu yang cocok dengan warna aktif atau angka kartu atas; semua kartu angka sama lainnya di tangan ikut dikeluarkan sekaligus. Jika warnanya berbeda, pilih satu warna aktif dari warna kartu yang dimainkan. Semua +2 menagih total tarikan +4 ke pemain berikutnya; kartu hitam memakai satu warna pilihan dan total tarikannya digabung. Kartu + berbeda nilai tidak bisa digabung, dan kartu + berwarna tidak digabung dengan kartu hitam.</li>
       <li>Tidak punya kartu cocok? Tekan <strong>Tarik Kartu</strong>. Kalau kartu tarikan cocok, kamu boleh langsung memainkannya atau menekan <strong>Lewati</strong>; kalau tidak cocok, giliran otomatis lewat. Boleh juga menarik walau punya kartu cocok.</li>
       <li><strong>UNO!</strong> Saat kartumu tinggal 1, tekan tombol <strong>UNO!</strong> untuk aman. Tidak ada pengumuman otomatis — kalau kamu lupa, pemain lain bisa menekan tombol UNO! dan kamu dihukum menarik <strong>3 kartu</strong>. Pantau jumlah kartu lawan!</li>
       <li><strong>Poin kartu sisa</strong> (diberikan ke pemenang putaran): angka = nilainya, Skip/Putar/+2 = 20, Wild & Wild +4 = 50.</li>
@@ -1054,7 +1064,7 @@ function noMercyRulesHtml() {
       <li><strong>+4 Balik</strong>: membalik arah permainan lalu menumpuk +4. Bila aktif hanya 2 pemain, giliran tumpukan kembali kepadamu sendiri.</li>
       <li><strong>Warna Roulette</strong>: pilih warna; pemain berikutnya menarik kartu satu per satu sampai muncul kartu non-wild berwarna itu (lalu gilirannya diteruskan).</li>
       <li><strong>Mercy:</strong> siapa pun yang tangannya mencapai <strong>25 kartu</strong> langsung tersingkir dari putaran itu (tangannya dibuang). Ronde berakhir saat tinggal satu pemain aktif. Semua pemain kembali ikut di putaran berikutnya.</li>
-      <li><strong>Main semua kartu kembar:</strong> beberapa <strong>kartu angka sama</strong> (warna bebas, <strong>kecuali 0 dan 7</strong> karena punya efek khusus), beberapa kartu <strong>+</strong> dengan nilai sama (warna bebas), atau beberapa <strong>kartu hitam</strong> (Wild) bisa dikeluarkan sekaligus lewat pilihan setelah kartu diklik. Kartu angka sama yang warnanya berbeda memakai satu warna aktif pilihan dari warna kartu yang dimainkan. Efek kartu + dan hitam digabung: total tarikan dijumlahkan, batas tumpukan memakai nilai tertinggi, +4 Balik membalik arah, Warna Roulette dijalankan, dan semua kartu hitam memakai satu warna pilihan. Saat ada tumpukan tarik, hanya kartu tarik yang memenuhi syarat yang ikut digabung. Kartu + berbeda nilai tidak bisa digabung; kartu + berwarna tidak digabung dengan kartu hitam.</li>
+      <li><strong>Main semua kartu kembar:</strong> beberapa <strong>kartu angka sama</strong> (warna bebas, <strong>kecuali 0 dan 7</strong> karena punya efek khusus), beberapa kartu <strong>+</strong> dengan nilai sama (warna bebas), atau beberapa <strong>kartu hitam</strong> (Wild) bisa dikeluarkan sekaligus lewat pilihan setelah kartu diklik. Cukup salah satu kartu angka sama yang cocok dengan warna aktif atau angka kartu atas; semua kartu angka sama lainnya di tangan ikut dikeluarkan sekaligus. Kartu angka sama yang warnanya berbeda memakai satu warna aktif pilihan dari warna kartu yang dimainkan. Efek kartu + dan hitam digabung: total tarikan dijumlahkan, batas tumpukan memakai nilai tertinggi, +4 Balik membalik arah, Warna Roulette dijalankan, dan semua kartu hitam memakai satu warna pilihan. Saat ada tumpukan tarik, hanya kartu tarik yang memenuhi syarat yang ikut digabung. Kartu + berbeda nilai tidak bisa digabung; kartu + berwarna tidak digabung dengan kartu hitam.</li>
       <li>Aturan umum lain sama: cocokkan warna/angka/simbol, kartu Wild selalu bisa dimainkan, tarik 1 kartu bila tidak ada yang cocok, dan hukum <strong>UNO!</strong> +3 kartu bila lupa. Poin kartu sisa: angka = nilainya, Skip/Putar/+2/+4/Buang Semua/Lewati Semua = 20, semua Wild = 50.</li>
       <li>Jumlah pemain tidak dibatasi — deck digandakan otomatis sesuai jumlah pemain.</li>
     </ul>`;
