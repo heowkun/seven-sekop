@@ -15,6 +15,12 @@ import {
   playDiceRollSound,
   playStepSound,
   playCaptureSound,
+  playCardFlipSound,
+  playChipSound,
+  playBlackjackWinSound,
+  playBlackjackLoseSound,
+  playBlackjackPushSound,
+  playBlackjackFanfareSound,
 } from '../js/sound.js';
 
 test('modul suara aman dipanggil di lingkungan non-browser (Node)', () => {
@@ -37,5 +43,69 @@ test('modul suara aman dipanggil di lingkungan non-browser (Node)', () => {
     playStepSound(0, false);
     playStepSound(3, true);
     playCaptureSound();
+    playCardFlipSound();
+    playChipSound();
+    playBlackjackWinSound();
+    playBlackjackLoseSound();
+    playBlackjackPushSound();
+    playBlackjackFanfareSound();
   });
+});
+
+test('modul suara Blackjack aman dipanggil dengan AudioContext tiruan', () => {
+  const calls = [];
+  const makeNode = (kind) => {
+    const node = {
+      kind,
+      frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {}, linearRampToValueAtTime() {} },
+      Q: { setValueAtTime() {} },
+      gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} },
+      type: '',
+      buffer: null,
+      connect() {},
+      start(t) { calls.push([kind, 'start', t]); },
+      stop() {},
+    };
+    return node;
+  };
+  const fakeCtx = {
+    currentTime: 1,
+    sampleRate: 48000,
+    state: 'running',
+    destination: {},
+    createBuffer(channels, len) { return { sampleRate: 48000, getChannelData: () => new Float32Array(len) }; },
+    createBufferSource: () => makeNode('src'),
+    createBiquadFilter: () => makeNode('filter'),
+    createGain: () => makeNode('gain'),
+    createOscillator: () => makeNode('osc'),
+    resume() { return Promise.resolve(); },
+  };
+  const prevWindow = globalThis.window;
+  const prevStorage = globalThis.localStorage;
+  globalThis.window = { AudioContext: function FakeAudioContext() { return fakeCtx; } };
+  const store = new Map();
+  globalThis.localStorage = {
+    getItem: (key) => (store.has(key) ? store.get(key) : null),
+    setItem: (key, value) => store.set(key, String(value)),
+  };
+  try {
+    setMuted(false);
+    for (const fn of [playCardFlipSound, playChipSound, playBlackjackWinSound, playBlackjackLoseSound, playBlackjackPushSound, playBlackjackFanfareSound]) {
+      const before = calls.length;
+      fn();
+      assert.ok(calls.length > before, `${fn.name} harus menjadwalkan suara`);
+    }
+    const oscCount = calls.filter((c) => c[0] === 'osc').length;
+    assert.ok(oscCount > 10, 'suara Blackjack harus memakai oscillator nada');
+    setMuted(true);
+    const mutedBefore = calls.length;
+    playBlackjackFanfareSound();
+    assert.equal(calls.length, mutedBefore, 'saat mute tidak ada suara yang dijadwalkan');
+  } finally {
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+    if (prevStorage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = prevStorage;
+    setMuted(false);
+  }
 });
