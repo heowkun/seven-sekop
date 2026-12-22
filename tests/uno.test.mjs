@@ -9,6 +9,7 @@ import {
   legalMoves,
   isPlayable,
   playUnoCard,
+  playUnoCards,
   drawUnoCard,
   passUnoTurn,
   takeDrawStack,
@@ -902,6 +903,233 @@ test('bot memanggil UNO sendiri dan menangkap lawan yang lupa', () => {
   const caught = callUno(s2, 'p2');
   assert.equal(caught.caught, true);
   assert.equal(s2.hands.p1.length, 4);
+});
+
+test('Main semua: legalMoves mengelompokkan kartu + senilai (warna bebas) dan semua kartu hitam', () => {
+  const classic = makeState({
+    hands: { p1: ['R+2', 'B+2', 'Y+2', 'R5', 'W', 'W+4'], p2: ['G1'] },
+    discard: ['R+2'],
+    color: 'R',
+    turn: 'p1',
+  });
+  assert.deepEqual(legalMoves(classic, 'p1').groups, [
+    { kind: 'plus', value: 2, cards: ['R+2', 'B+2', 'Y+2'] },
+    { kind: 'wild', value: 0, cards: ['W', 'W+4'] },
+  ]);
+
+  const colorBound = makeState({
+    hands: { p1: ['R+2', 'B+2', 'R4', 'W', 'W+4'], p2: ['G1'] },
+    discard: ['R5'],
+    color: 'R',
+    turn: 'p1',
+  });
+  const m2 = legalMoves(colorBound, 'p1');
+  assert.deepEqual(m2.groups, [{ kind: 'wild', value: 0, cards: ['W', 'W+4'] }]);
+  assert.equal(m2.plays.includes('B+2'), false);
+
+  const noMercy = makeState({
+    ruleset: 'noMercy',
+    hands: { p1: ['R+2', 'R+4', 'W+6', 'W+10', 'WRO', 'G1'], p2: ['G1'] },
+    discard: ['R5'],
+    color: 'R',
+    turn: 'p1',
+  });
+  const m3 = legalMoves(noMercy, 'p1');
+  assert.equal(m3.groups.some((g) => g.kind === 'plus'), false);
+  assert.deepEqual(m3.groups, [{ kind: 'wild', value: 0, cards: ['W+6', 'W+10', 'WRO'] }]);
+
+  const stacked = makeState({
+    ruleset: 'noMercy',
+    hands: { p1: ['R+2', 'B+2', 'R+4', 'W+6', 'W+10', 'WRO', 'G1'], p2: ['G1'] },
+    discard: ['R5'],
+    color: 'R',
+    turn: 'p1',
+    drawStack: { total: 4, last: 4 },
+  });
+  const m4 = legalMoves(stacked, 'p1');
+  assert.deepEqual(m4.groups, [{ kind: 'wild', value: 0, cards: ['W+6', 'W+10'] }]);
+  assert.deepEqual(m4.plays.sort(), ['R+4', 'W+10', 'W+6'].sort());
+});
+
+test('Main semua: kartu +2 warna bebas di mode klasik dibayar total dan melewati target', () => {
+  const players = [{ id: 'p1' }, { id: 'p2' }, { id: 'p3' }];
+  const state = makeState({
+    players,
+    hands: { p1: ['R+2', 'B+2', 'G2'], p2: ['Y1'], p3: ['G1'] },
+    discard: ['R+2'],
+    color: 'R',
+    turn: 'p1',
+  });
+  assert.equal(playUnoCards(state, 'p1', ['R+2', 'B+2'], null).ok, false);
+  const res = playUnoCards(state, 'p1', ['R+2', 'B+2'], 'B');
+  assert.equal(res.ok, true);
+  assert.equal(res.drawn, 4);
+  assert.equal(state.color, 'B');
+  assert.deepEqual(state.hands.p1, ['G2']);
+  assert.equal(state.hands.p2.length, 5);
+  assert.equal(state.turn, 'p3');
+  assert.equal(topCard(state), 'B+2');
+  assert.deepEqual(state.discard.slice(-2), ['R+2', 'B+2']);
+  assert.equal(state.unoPending.includes('p1'), true);
+  assert.equal(state.log.filter((e) => e.type === 'play').length, 2);
+
+  const sameColor = makeState({
+    players,
+    hands: { p1: ['R+2', 'R+2', 'G2'], p2: ['Y1'], p3: ['G1'] },
+    discard: ['R+2'],
+    color: 'R',
+    turn: 'p1',
+  });
+  const r2 = playUnoCards(sameColor, 'p1', ['R+2', 'R+2'], null);
+  assert.equal(r2.ok, true);
+  assert.equal(sameColor.color, 'R');
+  assert.equal(sameColor.hands.p2.length, 5);
+  assert.equal(sameColor.turn, 'p3');
+
+  const bad = makeState({
+    hands: { p1: ['R+2', 'R+4', 'W', 'G2'], p2: ['Y1'] },
+    discard: ['R5'],
+    color: 'R',
+    turn: 'p1',
+  });
+  assert.equal(playUnoCards(bad, 'p1', ['R+2', 'R+4'], null).ok, false);
+  assert.equal(playUnoCards(bad, 'p1', ['R+2', 'W'], 'R').ok, false);
+  assert.equal(playUnoCards(bad, 'p1', ['R+2'], null).ok, false);
+  assert.equal(playUnoCards(bad, 'p1', ['R+2', 'R+2'], null).ok, false);
+});
+
+test('Main semua: kartu hitam klasik digabung dengan satu warna dan total tarikan', () => {
+  const players = [{ id: 'p1' }, { id: 'p2' }, { id: 'p3' }];
+  const state = makeState({
+    players,
+    hands: { p1: ['W', 'W+4', 'G2'], p2: ['Y1'], p3: ['B1'] },
+    discard: ['R5'],
+    color: 'R',
+    turn: 'p1',
+  });
+  assert.equal(playUnoCards(state, 'p1', ['W', 'W+4'], null).ok, false);
+  const res = playUnoCards(state, 'p1', ['W', 'W+4'], 'G');
+  assert.equal(res.ok, true);
+  assert.equal(state.color, 'G');
+  assert.equal(state.hands.p2.length, 5);
+  assert.equal(state.turn, 'p3');
+  assert.equal(topCard(state), 'W+4');
+  assert.deepEqual(state.discard.slice(-2), ['W', 'W+4']);
+  assert.equal(state.hands.p1.length, 1);
+  assert.equal(state.log.filter((e) => e.type === 'play').every((e) => e.color === 'G'), true);
+});
+
+test('Main semua: kartu terakhir yang dikeluarkan sekaligus langsung memenangkan putaran tanpa efek tarik', () => {
+  const state = makeState({
+    hands: { p1: ['R+2', 'B+2'], p2: ['Y1', 'Y2'] },
+    discard: ['R+2'],
+    color: 'R',
+    turn: 'p1',
+    target: 50,
+  });
+  const res = playUnoCards(state, 'p1', ['R+2', 'B+2'], 'B');
+  assert.equal(res.ok, true);
+  assert.equal(res.roundEnded, true);
+  assert.equal(state.phase, 'roundEnd');
+  assert.equal(state.lastRound.winnerId, 'p1');
+  assert.deepEqual(state.hands.p2, ['Y1', 'Y2']);
+  assert.equal(state.turn, null);
+  assert.equal(state.discard[state.discard.length - 1], 'B+2');
+});
+
+test('No Mercy: main semua kartu + menambah tumpukan dan kartu hitam ikut menumpuk', () => {
+  const players = [{ id: 'p1' }, { id: 'p2' }, { id: 'p3' }];
+  const state = makeState({
+    ruleset: 'noMercy',
+    players,
+    hands: { p1: ['R+2', 'B+2', 'G2'], p2: ['G+2', 'Y+2', 'B+4', 'W+6', 'G1'], p3: ['B3'] },
+    discard: ['R+2'],
+    color: 'R',
+    turn: 'p1',
+  });
+  assert.deepEqual(legalMoves(state, 'p1').groups, [{ kind: 'plus', value: 2, cards: ['R+2', 'B+2'] }]);
+  const res = playUnoCards(state, 'p1', ['R+2', 'B+2'], 'B');
+  assert.equal(res.ok, true);
+  assert.deepEqual(state.drawStack, { total: 4, last: 2 });
+  assert.equal(state.turn, 'p2');
+  assert.equal(state.color, 'B');
+  assert.deepEqual(state.hands.p1, ['G2']);
+  const m2 = legalMoves(state, 'p2');
+  assert.deepEqual(m2.groups, [{ kind: 'plus', value: 2, cards: ['G+2', 'Y+2'] }]);
+  assert.equal(playUnoCards(state, 'p2', ['G+2', 'Y+2'], null).ok, false);
+  const res2 = playUnoCards(state, 'p2', ['G+2', 'Y+2'], 'Y');
+  assert.equal(res2.ok, true);
+  assert.deepEqual(state.drawStack, { total: 8, last: 2 });
+  assert.equal(state.color, 'Y');
+  assert.equal(state.turn, 'p3');
+  assert.equal(state.log.filter((e) => e.type === 'drawStack').length, 4);
+
+  const wildStack = makeState({
+    ruleset: 'noMercy',
+    players,
+    hands: { p1: ['W+6', 'W+10', 'W+4', 'G1'], p2: ['Y1'], p3: ['B1'] },
+    discard: ['R5'],
+    color: 'R',
+    turn: 'p1',
+    drawStack: { total: 4, last: 4 },
+  });
+  const mWild = legalMoves(wildStack, 'p1');
+  assert.deepEqual(mWild.groups, [{ kind: 'wild', value: 0, cards: ['W+6', 'W+10', 'W+4'] }]);
+  const rWild = playUnoCards(wildStack, 'p1', ['W+6', 'W+10', 'W+4'], 'G');
+  assert.equal(rWild.ok, true);
+  assert.deepEqual(wildStack.drawStack, { total: 24, last: 10 });
+  assert.equal(wildStack.turn, 'p2');
+  assert.equal(wildStack.color, 'G');
+  assert.equal(wildStack.unoPending.includes('p1'), true);
+});
+
+test('No Mercy: main semua kartu hitam menggabungkan tarikan, balik arah, roulette, dan satu warna', () => {
+  const players = [{ id: 'p1' }, { id: 'p2' }, { id: 'p3' }];
+  const state = makeState({
+    ruleset: 'noMercy',
+    players,
+    hands: { p1: ['W+4', 'WR4', 'W+6', 'WRO', 'G2'], p2: ['Y1'], p3: ['B3'] },
+    deck: ['G1', 'W', 'R4'],
+    discard: ['R5'],
+    color: 'R',
+    turn: 'p1',
+  });
+  assert.deepEqual(legalMoves(state, 'p1').groups, [
+    { kind: 'wild', value: 0, cards: ['W+4', 'WR4', 'W+6', 'WRO'] },
+  ]);
+  assert.equal(playUnoCards(state, 'p1', ['W+4', 'WR4', 'W+6', 'WRO'], null).ok, false);
+  const res = playUnoCards(state, 'p1', ['W+4', 'WR4', 'W+6', 'WRO'], 'G');
+  assert.equal(res.ok, true);
+  assert.deepEqual(state.drawStack, { total: 14, last: 6 });
+  assert.equal(state.direction, -1);
+  assert.equal(state.color, 'G');
+  assert.equal(state.turn, 'p3');
+  assert.equal(topCard(state), 'WRO');
+  assert.equal(state.hands.p3.length, 4);
+  assert.deepEqual(state.hands.p3.slice().sort(), ['B3', 'G1', 'R4', 'W'].sort());
+  assert.equal(state.unoPending.includes('p1'), true);
+  assert.equal(state.log.filter((e) => e.type === 'play').length, 4);
+  assert.equal(state.log.filter((e) => e.type === 'drawStack').length, 3);
+  const roul = state.log.filter((e) => e.type === 'roulette');
+  assert.equal(roul.length, 1);
+  assert.equal(roul[0].count, 3);
+  assert.equal(roul[0].targetId, 'p3');
+  assert.equal(roul[0].color, 'G');
+
+  const s2 = makeState({
+    ruleset: 'noMercy',
+    hands: { p1: ['WR4', 'WR4', 'G2'], p2: ['Y1'] },
+    deck: ['G1', 'G2', 'G3', 'G4', 'G5', 'G6'],
+    discard: ['R5'],
+    color: 'R',
+    turn: 'p1',
+  });
+  const r2 = playUnoCards(s2, 'p1', ['WR4', 'WR4'], 'B');
+  assert.equal(r2.ok, true);
+  assert.equal(s2.direction, 1);
+  assert.deepEqual(s2.drawStack, { total: 8, last: 4 });
+  assert.equal(s2.turn, 'p2');
+  assert.equal(s2.color, 'B');
 });
 
 function mulberry32(seed) {
