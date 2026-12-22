@@ -2520,6 +2520,38 @@ input {
   grid-template-columns: 1fr;
 }
 
+.uno-multi-preview {
+  --mini-w: clamp(50px, 7vw, 64px);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 2px 0 12px;
+}
+
+.uno-multi-preview .card.mini.uno-card {
+  flex: 0 0 auto;
+}
+
+.uno-multi-summary {
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.uno-multi-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.uno-multi-btn {
+  width: 100%;
+  justify-content: center;
+}
+
 .uno-swap-btn {
   gap: 10px;
   min-width: 0;
