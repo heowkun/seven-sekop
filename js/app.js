@@ -50,6 +50,8 @@ const app = {
   gameTimer: null,
   actionPending: false,
   resultsShownKey: null,
+  resultsTimer: null,
+  resultsPendingKey: null,
   modalDismissible: true,
   modalKind: null,
   onModalClose: null,
@@ -154,6 +156,14 @@ function closeModal() {
   const cb = app.onModalClose;
   app.onModalClose = null;
   if (cb) cb();
+  if (app.resultsPendingKey) {
+    const pending = app.resultsPendingKey;
+    app.resultsPendingKey = null;
+    if (app.view && app.game && app.game.resultsKey(app.view) === pending) {
+      app.resultsShownKey = null;
+      maybeShowResults();
+    }
+  }
 }
 
 function isModalOpen() {
@@ -248,6 +258,14 @@ function clearGameTimer() {
   }
 }
 
+function clearResultsTimer() {
+  if (app.resultsTimer) {
+    clearTimeout(app.resultsTimer);
+    app.resultsTimer = null;
+  }
+  app.resultsPendingKey = null;
+}
+
 function setGame(gameId) {
   const game = GAMES[gameId];
   if (!game) return false;
@@ -255,6 +273,7 @@ function setGame(gameId) {
   if (app.game && app.game !== game && typeof app.game.resetViewState === 'function') app.game.resetViewState();
   app.gameId = game.meta.id;
   app.game = game;
+  clearResultsTimer();
   app.resultsShownKey = null;
   return true;
 }
@@ -281,6 +300,7 @@ function resetRoomState() {
   app.hostConns = new Map();
   app.hostConnected = new Map();
   app.actionPending = false;
+  clearResultsTimer();
   app.resultsShownKey = null;
   setGame(DEFAULT_GAME_ID);
   app.settings = app.game.defaultSettings();
@@ -582,6 +602,7 @@ function switchGame(gameId) {
   app.gameId = game.meta.id;
   app.game = game;
   app.settings = game.defaultSettings();
+  clearResultsTimer();
   app.resultsShownKey = null;
   broadcastLobby();
 }
@@ -1099,6 +1120,7 @@ function onHostMessage(msg) {
         if (typeof app.game.resetViewState === 'function') app.game.resetViewState();
         app.gameId = msg.lobby.gameId;
         app.game = GAMES[app.gameId];
+        clearResultsTimer();
         app.resultsShownKey = null;
       }
     }
@@ -1114,6 +1136,7 @@ function onHostMessage(msg) {
         if (typeof app.game.resetViewState === 'function') app.game.resetViewState();
         app.gameId = msg.view.gameId;
         app.game = GAMES[app.gameId];
+        clearResultsTimer();
         app.resultsShownKey = null;
       }
     }
@@ -1141,6 +1164,7 @@ function hostStartGame() {
     toast(err.message || 'Gagal memulai permainan', 'error');
     return;
   }
+  clearResultsTimer();
   app.resultsShownKey = null;
   if (typeof app.game.resetViewState === 'function') app.game.resetViewState();
   broadcastState();
@@ -1395,13 +1419,40 @@ function maybeShowResults() {
   if (!view || !game) return;
   const key = game.resultsKey(view);
   if (!key) {
+    clearResultsTimer();
     if (view.phase === 'playing' && app.modalKind === 'results') closeModal();
     return;
   }
   if (app.resultsShownKey === key) return;
+  clearResultsTimer();
   app.resultsShownKey = key;
-  celebrate({ big: view.phase === 'gameEnd' });
-  game.openResults(buildCtx());
+  const rawDelay = typeof game.resultsDelayMs === 'function' ? Number(game.resultsDelayMs(view)) : 0;
+  const delay = Number.isFinite(rawDelay) ? Math.max(0, rawDelay) : 0;
+  const reveal = () => {
+    clearResultsTimer();
+    if (app.game !== game || !app.view) return;
+    const current = app.view;
+    if (game.resultsKey(current) !== key) return;
+    app.resultsShownKey = key;
+    celebrate({ big: current.phase === 'gameEnd' });
+    game.openResults(buildCtx());
+  };
+  if (delay > 0) {
+    app.resultsTimer = setTimeout(() => {
+      app.resultsTimer = null;
+      if (app.game !== game || !app.view) return;
+      if (game.resultsKey(app.view) !== key) return;
+      if (isModalOpen()) {
+        if (app.modalKind === 'results') return;
+        app.resultsPendingKey = key;
+        app.resultsShownKey = null;
+        return;
+      }
+      reveal();
+    }, delay);
+    return;
+  }
+  reveal();
 }
 
 function openLeaveConfirm() {
