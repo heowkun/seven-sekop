@@ -508,7 +508,9 @@ export function playUnoCard(state, playerId, card, chosenColor = null, rng = Mat
     }
   }
 
-  state.hands[playerId] = hand.filter((c) => c !== card);
+  const nextHand = hand.slice();
+  nextHand.splice(nextHand.indexOf(card), 1);
+  state.hands[playerId] = nextHand;
   state.discard.push(card);
   state.color = isWild(card) ? color : cardColor(card);
   state.drawnCard = null;
