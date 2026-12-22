@@ -425,22 +425,35 @@ export function resetUnoMatch(state, rng = Math.random) {
   return { ok: true };
 }
 
-function buildPlayGroups(plays) {
+function buildPlayGroups(plays, ruleset = 'classic') {
+  const noMercy = ruleset === 'noMercy';
   const plus = new Map();
+  const numbers = new Map();
   const wild = [];
   for (const card of plays) {
     if (isWild(card)) {
       wild.push(card);
       continue;
     }
-    const value = drawValue(card);
-    if (value <= 0) continue;
-    if (!plus.has(value)) plus.set(value, []);
-    plus.get(value).push(card);
+    const dv = drawValue(card);
+    if (dv > 0) {
+      if (!plus.has(dv)) plus.set(dv, []);
+      plus.get(dv).push(card);
+      continue;
+    }
+    const value = card.slice(1);
+    if (!/^[0-9]$/.test(value)) continue;
+    if (noMercy && (value === '0' || value === '7')) continue;
+    const number = Number(value);
+    if (!numbers.has(number)) numbers.set(number, []);
+    numbers.get(number).push(card);
   }
   const groups = [];
   for (const [value, cards] of plus) {
     if (cards.length > 1) groups.push({ kind: 'plus', value, cards: cards.slice() });
+  }
+  for (const [value, cards] of numbers) {
+    if (cards.length > 1) groups.push({ kind: 'number', value, cards: cards.slice() });
   }
   if (wild.length > 1) groups.push({ kind: 'wild', value: 0, cards: wild.slice() });
   return groups;
@@ -456,7 +469,7 @@ export function legalMoves(state, playerId) {
     const plays = hand.filter((card) => drawValue(card) > 0 && drawValue(card) >= last);
     return {
       plays,
-      groups: buildPlayGroups(plays),
+      groups: buildPlayGroups(plays, state.ruleset),
       canDraw: false,
       canPass: false,
       canTake: true,
@@ -469,7 +482,7 @@ export function legalMoves(state, playerId) {
     return { plays, groups: [], canDraw: false, canPass: true, canTake: false, takeTotal: 0 };
   }
   plays = hand.filter((card) => isPlayable(state, card));
-  return { plays, groups: buildPlayGroups(plays), canDraw: true, canPass: false, canTake: false, takeTotal: 0 };
+  return { plays, groups: buildPlayGroups(plays, state.ruleset), canDraw: true, canPass: false, canTake: false, takeTotal: 0 };
 }
 
 export function playUnoCard(state, playerId, card, chosenColor = null, rng = Math.random, declareUno = false, extra = {}) {
@@ -568,8 +581,16 @@ export function playUnoCards(state, playerId, cardInput, chosenColor = null, rng
   const nonWild = cards.filter((card) => !isWild(card));
   const plusValues = new Set(nonWild.map((card) => drawValue(card)));
   const plusGroup = nonWild.length === cards.length && nonWild.every((card) => drawValue(card) > 0) && plusValues.size === 1;
-  if (!allWild && !plusGroup) {
-    return { ok: false, error: 'Hanya kartu + senilai atau semua kartu hitam yang bisa dimainkan sekaligus' };
+  const numberValues = new Set(nonWild.map((card) => card.slice(1)));
+  const numberValue = numberValues.size === 1 ? [...numberValues][0] : null;
+  const numberGroup =
+    nonWild.length === cards.length &&
+    numberValue !== null &&
+    /^[0-9]$/.test(numberValue) &&
+    nonWild.every((card) => drawValue(card) === 0) &&
+    !(noMercy && (numberValue === '0' || numberValue === '7'));
+  if (!allWild && !plusGroup && !numberGroup) {
+    return { ok: false, error: 'Hanya kartu angka sama (kecuali kartu ber-efek), kartu + senilai, atau semua kartu hitam yang bisa dimainkan sekaligus' };
   }
   if (state.drawnCard) return { ok: false, error: 'Setelah menarik kartu, hanya kartu itu yang boleh dimainkan' };
   const stackPending = noMercy && state.drawStack ? state.drawStack : null;
@@ -590,7 +611,7 @@ export function playUnoCards(state, playerId, cardInput, chosenColor = null, rng
     const colors = [...new Set(cards.map((card) => cardColor(card)))];
     if (colors.length === 1) color = colors[0];
     else if (colors.includes(chosenColor)) color = chosenColor;
-    else return { ok: false, error: 'Pilih warna aktif untuk kartu + yang dimainkan bersamaan' };
+    else return { ok: false, error: 'Pilih warna aktif untuk kartu yang dimainkan bersamaan' };
   }
 
   state.hands[playerId] = handCopy;
