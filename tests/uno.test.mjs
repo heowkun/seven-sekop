@@ -905,6 +905,29 @@ test('bot memanggil UNO sendiri dan menangkap lawan yang lupa', () => {
   assert.equal(s2.hands.p1.length, 4);
 });
 
+test('main satu kartu dari kartu kembar hanya membuang satu salinan', () => {
+  const plus = makeState({
+    hands: { p1: ['Y+2', 'Y+2', 'G1'], p2: ['B1'] },
+    discard: ['R5'],
+    color: 'Y',
+    turn: 'p1',
+  });
+  const r1 = playUnoCard(plus, 'p1', 'Y+2');
+  assert.equal(r1.ok, true);
+  assert.deepEqual(plus.hands.p1, ['Y+2', 'G1']);
+
+  const wild = makeState({
+    hands: { p1: ['W', 'W', 'G1'], p2: ['B1'] },
+    discard: ['R5'],
+    color: 'R',
+    turn: 'p1',
+  });
+  const r2 = playUnoCard(wild, 'p1', 'W', 'G');
+  assert.equal(r2.ok, true);
+  assert.deepEqual(wild.hands.p1, ['W', 'G1']);
+  assert.equal(wild.color, 'G');
+});
+
 test('Main semua: legalMoves mengelompokkan kartu + senilai (warna bebas) dan semua kartu hitam', () => {
   const classic = makeState({
     hands: { p1: ['R+2', 'B+2', 'Y+2', 'R5', 'W', 'W+4'], p2: ['G1'] },
