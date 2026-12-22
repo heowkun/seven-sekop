@@ -425,10 +425,10 @@ export function resetUnoMatch(state, rng = Math.random) {
   return { ok: true };
 }
 
-function buildPlayGroups(plays, ruleset = 'classic') {
+function buildPlayGroups(plays, ruleset = 'classic', hand = plays) {
   const noMercy = ruleset === 'noMercy';
   const plus = new Map();
-  const numbers = new Map();
+  const numberValues = [];
   const wild = [];
   for (const card of plays) {
     if (isWild(card)) {
@@ -444,16 +444,16 @@ function buildPlayGroups(plays, ruleset = 'classic') {
     const value = card.slice(1);
     if (!/^[0-9]$/.test(value)) continue;
     if (noMercy && (value === '0' || value === '7')) continue;
-    const number = Number(value);
-    if (!numbers.has(number)) numbers.set(number, []);
-    numbers.get(number).push(card);
+    if (!numberValues.includes(value)) numberValues.push(value);
   }
   const groups = [];
   for (const [value, cards] of plus) {
     if (cards.length > 1) groups.push({ kind: 'plus', value, cards: cards.slice() });
   }
-  for (const [value, cards] of numbers) {
-    if (cards.length > 1) groups.push({ kind: 'number', value, cards: cards.slice() });
+  for (const value of numberValues) {
+    // Semua kartu angka sama di tangan ikut grup selama minimal satu kartu itu legal dimainkan.
+    const cards = hand.filter((card) => !isWild(card) && card.slice(1) === value);
+    if (cards.length > 1) groups.push({ kind: 'number', value: Number(value), cards });
   }
   if (wild.length > 1) groups.push({ kind: 'wild', value: 0, cards: wild.slice() });
   return groups;
@@ -482,7 +482,7 @@ export function legalMoves(state, playerId) {
     return { plays, groups: [], canDraw: false, canPass: true, canTake: false, takeTotal: 0 };
   }
   plays = hand.filter((card) => isPlayable(state, card));
-  return { plays, groups: buildPlayGroups(plays, state.ruleset), canDraw: true, canPass: false, canTake: false, takeTotal: 0 };
+  return { plays, groups: buildPlayGroups(plays, state.ruleset, hand), canDraw: true, canPass: false, canTake: false, takeTotal: 0 };
 }
 
 export function playUnoCard(state, playerId, card, chosenColor = null, rng = Math.random, declareUno = false, extra = {}) {
@@ -583,12 +583,17 @@ export function playUnoCards(state, playerId, cardInput, chosenColor = null, rng
   const plusGroup = nonWild.length === cards.length && nonWild.every((card) => drawValue(card) > 0) && plusValues.size === 1;
   const numberValues = new Set(nonWild.map((card) => card.slice(1)));
   const numberValue = numberValues.size === 1 ? [...numberValues][0] : null;
-  const numberGroup =
+  const numberShape =
     nonWild.length === cards.length &&
     numberValue !== null &&
     /^[0-9]$/.test(numberValue) &&
     nonWild.every((card) => drawValue(card) === 0) &&
     !(noMercy && (numberValue === '0' || numberValue === '7'));
+  const handSameNumber = numberShape ? hand.filter((card) => !isWild(card) && card.slice(1) === numberValue) : [];
+  const numberGroup =
+    numberShape &&
+    cards.some((card) => isPlayable(state, card)) &&
+    handSameNumber.length === cards.length;
   if (!allWild && !plusGroup && !numberGroup) {
     return { ok: false, error: 'Hanya kartu angka sama (kecuali kartu ber-efek), kartu + senilai, atau semua kartu hitam yang bisa dimainkan sekaligus' };
   }
@@ -599,7 +604,7 @@ export function playUnoCards(state, playerId, cardInput, chosenColor = null, rng
     if (cards.some((card) => drawValue(card) <= 0 || drawValue(card) < last)) {
       return { ok: false, error: `Tumpuk kartu tarik +${last} atau lebih, atau ambil penalti` };
     }
-  } else if (!allWild && cards.some((card) => !isPlayable(state, card))) {
+  } else if (!allWild && !numberGroup && cards.some((card) => !isPlayable(state, card))) {
     return { ok: false, error: 'Semua kartu harus bisa dimainkan' };
   }
 
