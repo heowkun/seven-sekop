@@ -1138,6 +1138,70 @@ test('No Mercy: kartu angka sama bisa serentak kecuali 0 dan 7 yang ber-efek', (
   assert.equal(legalMoves(zero, 'p1').groups.some((g) => g.kind === 'number'), false);
 });
 
+test('Main semua: cukup satu kartu angka cocok warna, semua angka sama di tangan bisa keluar serentak', () => {
+  const players = [{ id: 'p1' }, { id: 'p2' }, { id: 'p3' }];
+  // Kartu atas Kuning 5 (warna aktif Y): hanya Y3 yang cocok warna, tapi B3 dan R3 ikut grup angka 3.
+  const state = makeState({
+    players,
+    hands: { p1: ['Y3', 'B3', 'R3', 'Y+2', 'G8'], p2: ['Y1'], p3: ['G1'] },
+    discard: ['Y5'],
+    color: 'Y',
+    turn: 'p1',
+  });
+  const moves = legalMoves(state, 'p1');
+  assert.deepEqual(moves.plays.slice().sort(), ['Y+2', 'Y3'].sort());
+  assert.deepEqual(moves.groups, [{ kind: 'number', value: 3, cards: ['Y3', 'B3', 'R3'] }]);
+  assert.equal(playUnoCards(state, 'p1', ['Y3', 'B3', 'R3'], null).ok, false);
+  assert.equal(playUnoCards(state, 'p1', ['Y3', 'B3'], 'B').ok, false);
+  const res = playUnoCards(state, 'p1', ['Y3', 'B3', 'R3'], 'B');
+  assert.equal(res.ok, true);
+  assert.equal(res.multi, 3);
+  assert.equal(state.color, 'B');
+  assert.deepEqual(state.hands.p1, ['Y+2', 'G8']);
+  assert.equal(state.turn, 'p2');
+  assert.equal(topCard(state), 'R3');
+  assert.equal(state.drawStack, null);
+  assert.equal(state.log.filter((e) => e.type === 'play').length, 3);
+
+  // Tidak ada satu pun kartu angka 3 yang cocok -> tidak ada grup dan tetap tidak bisa dimainkan.
+  const locked = makeState({
+    hands: { p1: ['B3', 'R3', 'G3', 'W'], p2: ['Y1'] },
+    discard: ['Y5'],
+    color: 'Y',
+    turn: 'p1',
+  });
+  assert.equal(legalMoves(locked, 'p1').plays.includes('B3'), false);
+  assert.equal(legalMoves(locked, 'p1').groups.some((g) => g.kind === 'number'), false);
+  assert.equal(playUnoCards(locked, 'p1', ['B3', 'R3', 'G3'], 'R').ok, false);
+
+  // Kartu 7 di mode klasik (tanpa efek) juga ikut aturan yang sama.
+  const classicSeven = makeState({
+    hands: { p1: ['Y7', 'B7', 'G2'], p2: ['Y1'] },
+    discard: ['Y5'],
+    color: 'Y',
+    turn: 'p1',
+  });
+  assert.deepEqual(legalMoves(classicSeven, 'p1').groups, [
+    { kind: 'number', value: 7, cards: ['Y7', 'B7'] },
+  ]);
+  const r7 = playUnoCards(classicSeven, 'p1', ['Y7', 'B7'], 'Y');
+  assert.equal(r7.ok, true);
+  assert.equal(classicSeven.color, 'Y');
+  assert.deepEqual(classicSeven.hands.p1, ['G2']);
+
+  // No Mercy: 7 dan 0 tetap dikecualikan walau salah satunya cocok warna.
+  const nmSeven = makeState({
+    ruleset: 'noMercy',
+    hands: { p1: ['Y7', 'B7', 'G2'], p2: ['Y1'] },
+    discard: ['Y5'],
+    color: 'Y',
+    turn: 'p1',
+  });
+  assert.equal(legalMoves(nmSeven, 'p1').plays.includes('Y7'), true);
+  assert.equal(legalMoves(nmSeven, 'p1').groups.some((g) => g.kind === 'number'), false);
+  assert.equal(playUnoCards(nmSeven, 'p1', ['Y7', 'B7'], 'B').ok, false);
+});
+
 test('Main semua: legalMoves mengelompokkan kartu + senilai (warna bebas) dan semua kartu hitam', () => {
   const classic = makeState({
     hands: { p1: ['R+2', 'B+2', 'Y+2', 'R5', 'W', 'W+4'], p2: ['G1'] },
