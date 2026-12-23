@@ -314,8 +314,8 @@ function dealRound(state, rng) {
     state.direction = -1;
     state.turn = nextActiveId(state, starterId);
   } else if (value === '+2') {
-    drawCards(state, starterId, 2, rng);
-    state.turn = nextActiveId(state, starterId);
+    state.drawStack = { total: 2, last: 2 };
+    state.turn = starterId;
   } else {
     state.turn = starterId;
   }
@@ -464,12 +464,22 @@ export function legalMoves(state, playerId) {
   if (state.phase !== 'playing' || state.turn !== playerId) return none;
   if (isEliminated(state, playerId)) return none;
   const hand = state.hands[playerId] || [];
-  if (state.ruleset === 'noMercy' && state.drawStack) {
-    const last = state.drawStack.last;
-    const plays = hand.filter((card) => drawValue(card) > 0 && drawValue(card) >= last);
+  if (state.drawStack) {
+    if (state.ruleset === 'noMercy') {
+      const last = state.drawStack.last;
+      const plays = hand.filter((card) => drawValue(card) > 0 && drawValue(card) >= last);
+      return {
+        plays,
+        groups: buildPlayGroups(plays, state.ruleset),
+        canDraw: false,
+        canPass: false,
+        canTake: true,
+        takeTotal: state.drawStack.total,
+      };
+    }
     return {
-      plays,
-      groups: buildPlayGroups(plays, state.ruleset),
+      plays: [],
+      groups: [],
       canDraw: false,
       canPass: false,
       canTake: true,
@@ -492,6 +502,9 @@ export function playUnoCard(state, playerId, card, chosenColor = null, rng = Mat
   if (isEliminated(state, playerId)) return { ok: false, error: 'Kamu sudah tersingkir' };
   const hand = state.hands[playerId];
   if (!hand || !hand.includes(card)) return { ok: false, error: 'Kartu tidak ada di tanganmu' };
+  if (!noMercy && state.drawStack) {
+    return { ok: false, error: `Ada penalti tarik ${state.drawStack.total} kartu — tekan Ambil ${state.drawStack.total} Kartu` };
+  }
   const stackPending = noMercy && state.drawStack ? state.drawStack : null;
   if (stackPending) {
     const val = drawValue(card);
@@ -541,9 +554,9 @@ export function playUnoCard(state, playerId, card, chosenColor = null, rng = Mat
     if (value === '+2' || value === '+4') {
       const count = value === '+4' ? 4 : 2;
       const victim = nextActiveId(state, playerId);
-      drawCards(state, victim, count, rng);
-      refreshUnoStatus(state, victim);
-      state.turn = nextActiveId(state, victim);
+      state.drawStack = { total: count, last: count };
+      pushLog(state, { type: 'drawStack', playerId, card, total: count });
+      state.turn = victim;
     } else if (value === 'X') {
       state.turn = nextActiveId(state, nextActiveId(state, playerId));
     } else if (value === 'V') {
@@ -594,10 +607,16 @@ export function playUnoCards(state, playerId, cardInput, chosenColor = null, rng
     numberShape &&
     cards.some((card) => isPlayable(state, card)) &&
     handSameNumber.length === cards.length;
+  if (!noMercy && state.drawStack) {
+    return { ok: false, error: `Ada penalti tarik ${state.drawStack.total} kartu — tekan Ambil ${state.drawStack.total} Kartu` };
+  }
   if (!allWild && !plusGroup && !numberGroup) {
     return { ok: false, error: 'Hanya kartu angka sama (kecuali kartu ber-efek), kartu + senilai, atau semua kartu hitam yang bisa dimainkan sekaligus' };
   }
   if (state.drawnCard) return { ok: false, error: 'Setelah menarik kartu, hanya kartu itu yang boleh dimainkan' };
+  if (!noMercy && state.drawStack) {
+    return { ok: false, error: `Ada penalti tarik ${state.drawStack.total} kartu — tekan Ambil ${state.drawStack.total} Kartu` };
+  }
   const stackPending = noMercy && state.drawStack ? state.drawStack : null;
   if (stackPending) {
     const last = stackPending.last;
@@ -641,13 +660,13 @@ export function playUnoCards(state, playerId, cardInput, chosenColor = null, rng
   if (!noMercy) {
     if (drawTotal > 0) {
       const victim = nextActiveId(state, playerId);
-      drawCards(state, victim, drawTotal, rng);
-      refreshUnoStatus(state, victim);
-      state.turn = nextActiveId(state, victim);
+      state.drawStack = { total: drawTotal, last: maxDraw };
+      pushLog(state, { type: 'drawStack', playerId, card: cards[cards.length - 1], total: drawTotal, multi: cards.length });
+      state.turn = victim;
     } else {
       state.turn = nextActiveId(state, playerId);
     }
-    return { ok: true, multi: cards.length, drawn: drawTotal };
+    return { ok: true, multi: cards.length, stack: drawTotal };
   }
 
   if (reverseFlips % 2 === 1) state.direction = -state.direction;
@@ -826,7 +845,7 @@ function applyNoMercyPlay(state, playerId, card, swapTarget, rng) {
 
 export function takeDrawStack(state, playerId, rng = Math.random) {
   if (state.phase !== 'playing') return { ok: false, error: 'Permainan tidak sedang berjalan' };
-  if (state.ruleset !== 'noMercy' || !state.drawStack) return { ok: false, error: 'Tidak ada tumpukan kartu tarik' };
+  if (!state.drawStack) return { ok: false, error: 'Tidak ada tumpukan kartu tarik' };
   if (state.turn !== playerId) return { ok: false, error: 'Bukan giliranmu' };
   const total = state.drawStack.total;
   state.drawStack = null;
@@ -844,8 +863,13 @@ export function drawUnoCard(state, playerId, rng = Math.random) {
   if (state.phase !== 'playing') return { ok: false, error: 'Permainan tidak sedang berjalan' };
   if (state.turn !== playerId) return { ok: false, error: 'Bukan giliranmu' };
   if (isEliminated(state, playerId)) return { ok: false, error: 'Kamu sudah tersingkir' };
-  if (state.ruleset === 'noMercy' && state.drawStack) {
-    return { ok: false, error: 'Ada tumpukan kartu tarik — tumpuk kartu tarik atau ambil penalti' };
+  if (state.drawStack) {
+    return {
+      ok: false,
+      error: state.ruleset === 'noMercy'
+        ? 'Ada tumpukan kartu tarik — tumpuk kartu tarik atau ambil penalti'
+        : `Ada penalti tarik ${state.drawStack.total} kartu — tekan Ambil ${state.drawStack.total} Kartu`,
+    };
   }
   if (state.drawnCard) return { ok: false, error: 'Kamu sudah menarik kartu giliran ini' };
   const card = drawOne(state, rng);
