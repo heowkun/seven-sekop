@@ -432,7 +432,10 @@ export function blackjackView(state, playerId, meta = {}) {
       bust: revealed ? dealerValue.total > 21 : false,
     },
     players: state.players.map((player) => {
-      const cards = (state.hands[player.id] || []).slice();
+      const fullCards = (state.hands[player.id] || []).slice();
+      const showAll = revealed || player.id === playerId;
+      const cards = showAll ? fullCards : (fullCards[0] ? [fullCards[0]] : []);
+      const hidden = showAll ? 0 : Math.max(0, fullCards.length - 1);
       const value = handValue(cards);
       const row = revealed && lastRound && lastRound.rows
         ? lastRound.rows.find((r) => r.playerId === player.id)
@@ -444,9 +447,10 @@ export function blackjackView(state, playerId, meta = {}) {
         score: player.score,
         status: state.statuses[player.id] || 'playing',
         cards,
+        hidden,
         total: value.total,
         soft: value.soft,
-        totalText: formatTotal(value),
+        totalText: hidden > 0 ? `${value.total} + ?` : formatTotal(value),
         bet: state.bets[player.id] || BLACKJACK_BET,
         isTurn: state.phase === 'playing' && state.turn === player.id,
         result: revealed ? state.results[player.id] || null : null,
@@ -456,7 +460,18 @@ export function blackjackView(state, playerId, meta = {}) {
     }),
     deckCount: state.deck.length,
     lastRound,
-    log: state.log.slice(-40),
+    log: state.log.slice(-40).map((entry) => {
+      if (revealed || !entry || !entry.playerId || entry.playerId === playerId) return entry;
+      if (entry.type === 'hit' || entry.type === 'double') {
+        const { card, total, soft, ...safe } = entry;
+        return { ...safe, hidden: true };
+      }
+      if (entry.type === 'stand') {
+        const { total, ...safe } = entry;
+        return { ...safe, hidden: true };
+      }
+      return entry;
+    }),
     ...(meta.extra || {}),
   };
 }
