@@ -12,7 +12,7 @@ import {
   trufViewForPlayer,
 } from '../truf-rules.js';
 import { chooseTrufBotAction } from '../truf-bot.js';
-import { isRoyalRank, playingCardFaceHtml } from '../card-art.js';
+import { isRoyalRank, playingCardFaceHtml, opponentFanHtml } from '../card-art.js';
 import {
   playCardPlaySound,
   playBidRevealSound,
@@ -196,13 +196,17 @@ function opponentHtml(player, seatIndex, isTurn, view, ctx) {
   const bidText = view.phase === 'bidding'
     ? (player.hasBid ? 'Sudah bid' : 'Memilih bid...')
     : `Trik ${player.tricksWon}/${player.bid ?? 0}`;
-  return `<div class="opponent ${isTurn ? 'turn' : ''} ${player.connected === false ? 'offline' : ''}">
-    <span class="${ctx.avatarClass(seatIndex)}">${ctx.escapeHtml(ctx.initialOf(player.name))}</span>
-    <div class="opp-info">
-      <span class="opp-name">${ctx.escapeHtml(player.name)}${tags.join('')}</span>
-      <span class="opp-stats">${bidText} · ${player.cardCount} kartu${player.connected === false ? ' · offline' : ''}</span>
+  const av = ctx.avatarOf ? ctx.avatarOf(player) : ctx.initialOf(player.name);
+  return `<div class="opponent opp-seated ${isTurn ? 'turn' : ''} ${player.connected === false ? 'offline' : ''}">
+    <div class="opp-top-row">
+      <span class="${ctx.avatarClass(seatIndex)}">${ctx.escapeHtml(av)}</span>
+      <div class="opp-info">
+        <span class="opp-name">${ctx.escapeHtml(player.name)}${tags.join('')}</span>
+        <span class="opp-stats">${bidText} · ${player.cardCount} kartu${player.connected === false ? ' · offline' : ''}</span>
+      </div>
+      <div class="score-badge" title="Total skor">${player.score}</div>
     </div>
-    <div class="score-badge" title="Total skor">${player.score}</div>
+    ${opponentFanHtml(player.cardCount, { theme: 'classic', maxVisible: 13, emptyLabel: 'HABIS' })}
   </div>`;
 }
 
@@ -395,7 +399,7 @@ export function render(ctx) {
     (view.phase === 'bidding' && !view.myBidCard) ||
     (view.phase === 'playing' && view.turn === view.myId);
   $('me-zone').classList.toggle('my-turn', myTurn);
-  $('me-avatar').textContent = ctx.initialOf(me.name);
+  $('me-avatar').textContent = ctx.avatarOf ? ctx.avatarOf(me) : ctx.initialOf(me.name);
   $('me-avatar').className = ctx.avatarClass(meIndex < 0 ? 0 : meIndex);
   $('me-name').textContent = me.name;
   const roleTag = meIndex === 0 ? 'Host · ' : '';
