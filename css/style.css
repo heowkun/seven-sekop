@@ -6422,6 +6422,7 @@ input {
   min-width: 158px;
   max-width: 248px;
   padding: 7px 10px 8px;
+  overflow: hidden;
 }
 
 .opp-top-row {
@@ -6507,19 +6508,22 @@ input {
   }
 
   .opponent.opp-seated {
-    min-width: 132px;
-    max-width: 48%;
+    min-width: 0;
+    flex: 1 1 46%;
+    max-width: calc(50% - 4px);
     padding: 6px 8px;
     gap: 5px;
+    overflow: hidden;
   }
 
   .opp-fan {
-    height: 32px;
+    height: 30px;
+    overflow: hidden;
   }
 
   .opp-back-card.card.back {
-    width: 20px;
-    height: 28px;
+    width: 18px;
+    height: 26px;
   }
 }
 
