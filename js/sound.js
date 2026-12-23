@@ -21,6 +21,7 @@ export function setMuted(muted) {
       localStorage.setItem(MUTE_KEY, muted ? '1' : '0');
       localStorage.setItem(LEGACY_LUDO_MUTE_KEY, muted ? '1' : '0');
     }
+    if (muted) cancelSpeech();
   } catch (e) {
     void e;
   }
@@ -607,6 +608,78 @@ export function playBlackjackFanfareSound() {
     const sparkle = [1567.98, 2093.0, 1567.98, 2637.02];
     sparkle.forEach((freq, i) => {
       bjTone(ctx, { freq, start: now + 0.52 + i * 0.075, duration: 0.2, type: 'sine', gain: 0.04 });
+    });
+  } catch (e) {
+    void e;
+  }
+}
+
+export function cancelSpeech() {
+  try {
+    if (typeof window !== 'undefined' && window.speechSynthesis && typeof window.speechSynthesis.cancel === 'function') {
+      window.speechSynthesis.cancel();
+    }
+  } catch (e) {
+    void e;
+  }
+}
+
+export function speakCombo(text, { lang = 'en-US', rate = 1.06, pitch = 0.96, volume = 0.92 } = {}) {
+  if (!text || typeof window === 'undefined' || isMuted()) return false;
+  try {
+    const synth = window.speechSynthesis;
+    const Utterance = window.SpeechSynthesisUtterance;
+    if (!synth || typeof synth.speak !== 'function' || typeof Utterance !== 'function') return false;
+    synth.cancel();
+    const utter = new Utterance(String(text));
+    utter.lang = lang;
+    utter.rate = rate;
+    utter.pitch = pitch;
+    utter.volume = volume;
+    if (typeof synth.getVoices === 'function') {
+      const voices = synth.getVoices() || [];
+      const prefix = String(lang || 'en').slice(0, 2).toLowerCase();
+      const match =
+        voices.find((v) => v && v.lang && v.lang.toLowerCase() === String(lang).toLowerCase()) ||
+        voices.find((v) => v && v.lang && v.lang.toLowerCase().startsWith(prefix));
+      if (match) utter.voice = match;
+    }
+    synth.speak(utter);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function playCapsaComboSound(type) {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    if (type === 'single') {
+      playCardSlamSound({ strong: false });
+      return;
+    }
+    if (type === 'pair' || type === 'triple') {
+      playCardSlamSound({ strong: type === 'triple' });
+      bjTone(ctx, { freq: type === 'triple' ? 392 : 330, start: now + 0.04, duration: 0.14, type: 'triangle', gain: 0.08 });
+      return;
+    }
+    // Kombinasi 5 kartu: impact + akor bar hangat
+    playCardSlamSound({ strong: true });
+    const chords = {
+      straight: [392, 493.88, 587.33],
+      flush: [440, 554.37, 659.25],
+      fullHouse: [392, 493.88, 587.33, 783.99],
+      fourOfAKind: [293.66, 440, 587.33, 739.99, 880],
+      straightFlush: [392, 523.25, 659.25, 783.99, 1046.5],
+      royalFlush: [392, 523.25, 659.25, 783.99, 1046.5, 1318.5],
+    };
+    const notes = chords[type] || chords.straight;
+    notes.forEach((freq, i) => {
+      const t = now + 0.05 + i * 0.055;
+      bjTone(ctx, { freq, start: t, duration: type === 'royalFlush' ? 0.36 : 0.24, type: 'triangle', gain: 0.1 });
+      bjTone(ctx, { freq: freq * 2, start: t, duration: 0.15, type: 'sine', gain: 0.03 });
     });
   } catch (e) {
     void e;
