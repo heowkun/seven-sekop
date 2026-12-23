@@ -1,6 +1,14 @@
 import { GAMES, GAME_LIST, DEFAULT_GAME_ID } from './games/index.js';
 import { createHostRelay, createRelayGuestConnection } from './net-relay.js';
 import { isMuted, toggleMuted, unlockAudio } from './sound.js';
+import {
+  AVATAR_STORAGE_KEY,
+  DEFAULT_AVATAR_ID,
+  normalizeAvatarId,
+  getAvatarEmoji,
+  pickBotAvatar,
+  avatarPickerHtml,
+} from './avatars.js';
 
 const PREFIX = 'sevenskop-v1-';
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -27,6 +35,7 @@ const app = {
   screen: 'home',
   role: null,
   name: '',
+  avatar: DEFAULT_AVATAR_ID,
   code: null,
   peer: null,
   myId: null,
@@ -69,6 +78,59 @@ function initialOf(name) {
 
 function avatarClass(seatIndex) {
   return 'avatar alt-' + (seatIndex % 4);
+}
+
+function avatarOf(playerOrId, fallbackName = '?') {
+  let id = null;
+  let name = fallbackName;
+  if (playerOrId && typeof playerOrId === 'object') {
+    id = normalizeAvatarId(playerOrId.avatar);
+    name = playerOrId.name || fallbackName;
+    if (!id && playerOrId.id) {
+      const fromView = app.view && app.view.avatars ? app.view.avatars[playerOrId.id] : null;
+      id = normalizeAvatarId(fromView);
+      if (!id && app.lastLobby && Array.isArray(app.lastLobby.players)) {
+        const lp = app.lastLobby.players.find((p) => p.id === playerOrId.id);
+        if (lp) id = normalizeAvatarId(lp.avatar);
+      }
+      if (!id && app.role === 'host') {
+        const hp = app.hostPlayers.find((p) => p.id === playerOrId.id);
+        if (hp) id = normalizeAvatarId(hp.avatar);
+      }
+    }
+  } else {
+    id = normalizeAvatarId(playerOrId);
+  }
+  return getAvatarEmoji(id) || initialOf(name);
+}
+
+function avatarsMap() {
+  const out = {};
+  for (const p of app.hostPlayers) {
+    if (p.avatar) out[p.id] = p.avatar;
+  }
+  return out;
+}
+
+function renderAvatarPickers() {
+  const selected = normalizeAvatarId(app.avatar) || DEFAULT_AVATAR_ID;
+  app.avatar = selected;
+  const homePicker = $('home-avatar-picker');
+  const joinPicker = $('join-avatar-picker');
+  if (homePicker) homePicker.innerHTML = avatarPickerHtml(selected, 'home');
+  if (joinPicker) joinPicker.innerHTML = avatarPickerHtml(selected, 'join');
+}
+
+function setSelectedAvatar(avatarId) {
+  const valid = normalizeAvatarId(avatarId);
+  if (!valid) return;
+  app.avatar = valid;
+  try {
+    localStorage.setItem(AVATAR_STORAGE_KEY, valid);
+  } catch (e) {
+    void e;
+  }
+  renderAvatarPickers();
 }
 
 function randomId(length = 16) {
@@ -349,7 +411,7 @@ function createRoom(rawName) {
   app.name = name;
   app.myId = 'p1';
   app.hostId = 'p1';
-  app.hostPlayers = [{ id: 'p1', name, isHost: true, token: 'host' }];
+  app.hostPlayers = [{ id: 'p1', name, isHost: true, token: 'host', avatar: app.avatar }];
   app.hostTokens = new Map([['host', 'p1']]);
   app.hostConns = new Map();
   app.hostConnected = new Map([['p1', true]]);
@@ -516,6 +578,7 @@ function buildLobby() {
     players: app.hostPlayers.map((p) => ({
       id: p.id,
       name: p.name,
+      avatar: p.avatar || null,
       isHost: !!p.isHost,
       isBot: !!p.isBot,
       connected: app.hostConnected.get(p.id) !== false,
@@ -553,7 +616,8 @@ function addBots(count = 1) {
     const id = nextPlayerId();
     const used = new Set(app.hostPlayers.map((p) => p.name));
     const name = BOT_NAMES.find((n) => !used.has(n)) || 'Bot ' + id.slice(1);
-    app.hostPlayers.push({ id, name, isHost: false, isBot: true, token: null });
+    const avatar = pickBotAvatar(app.hostPlayers.map((p) => p.avatar));
+    app.hostPlayers.push({ id, name, isHost: false, isBot: true, token: null, avatar });
     app.hostConnected.set(id, true);
     added++;
   }
@@ -667,6 +731,7 @@ function buildCtx() {
     $,
     escapeHtml,
     initialOf,
+    avatarOf,
     avatarClass,
     toast,
     openModal,
@@ -698,7 +763,7 @@ function broadcastState() {
   if (app.role !== 'host' || !app.hostState) return;
   const state = app.hostState;
   const connected = connectedMap();
-  const extra = { code: app.code, hostId: app.hostId, gameId: app.gameId };
+  const extra = { code: app.code, hostId: app.hostId, gameId: app.gameId, avatars: avatarsMap() };
   for (const [pid, conn] of app.hostConns.entries()) {
     const view = app.game.viewForPlayer(state, pid, { connected, extra });
     sendTo(conn, { type: 'state', view });
@@ -729,15 +794,16 @@ function onGuestConnection(conn) {
 function onGuestMessage(conn, msg) {
   if (!msg || typeof msg !== 'object') return;
   if (msg.type === 'join') {
-    handleJoin(conn, msg.name, msg.token);
+    handleJoin(conn, msg.name, msg.token, msg.avatar);
   } else if (msg.type === 'action') {
     if (conn.__playerId) handleAction(conn.__playerId, msg.action);
   }
 }
 
-function handleJoin(conn, rawName, rawToken) {
+function handleJoin(conn, rawName, rawToken, rawAvatar = null) {
   if (app.role !== 'host') return;
   const name = String(rawName || '').trim().replace(/\s+/g, ' ').slice(0, 16);
+  const avatar = normalizeAvatarId(rawAvatar);
   if (!name) {
     sendTo(conn, { type: 'error', message: 'Nama tidak valid.' });
     return;
@@ -761,7 +827,10 @@ function handleJoin(conn, rawName, rawToken) {
       if (player) player.name = name;
     } else {
       const lobbyPlayer = app.hostPlayers.find((p) => p.id === existingId);
-      if (lobbyPlayer) lobbyPlayer.name = name;
+      if (lobbyPlayer) {
+        lobbyPlayer.name = name;
+        if (avatar) lobbyPlayer.avatar = avatar;
+      }
     }
     sendTo(conn, { type: 'welcome', playerId: existingId, hostId: app.hostId, code: app.code, token: rawToken });
     if (app.hostState) broadcastState();
@@ -793,7 +862,7 @@ function handleJoin(conn, rawName, rawToken) {
   }
   const id = nextPlayerId();
   const token = rawToken ? String(rawToken) : 't' + randomId(20);
-  app.hostPlayers.push({ id, name, isHost: false, isBot: false, token });
+  app.hostPlayers.push({ id, name, isHost: false, isBot: false, token, avatar: avatar || pickBotAvatar(app.hostPlayers.map((p) => p.avatar)) });
   app.hostTokens.set(token, id);
   app.hostConns.set(id, conn);
   app.hostConnected.set(id, true);
@@ -955,7 +1024,7 @@ function connectAsGuest(name, code) {
         return;
       }
       clearTimeout(attempt.rtcTimer);
-      conn.send({ type: 'join', name, token: app.token });
+      conn.send({ type: 'join', name, token: app.token, avatar: app.avatar });
     });
     conn.on('data', (msg) => {
       if (app.guestAttempt !== attempt || attempt.conn !== conn) return;
@@ -1217,7 +1286,7 @@ function renderLobby() {
     container.insertAdjacentHTML(
       'beforeend',
       `<div class="lobby-player ${p.connected ? '' : 'offline'}">
-        <span class="${avatarClass(index)}">${escapeHtml(initialOf(p.name))}</span>
+        <span class="${avatarClass(index)}">${escapeHtml(avatarOf(p))}</span>
         <div class="lobby-player-info">
           <span class="lobby-player-name">${escapeHtml(p.name)}${tags.join('')}</span>
           <span class="lobby-player-role">${status}</span>
@@ -1523,6 +1592,15 @@ function bindEvents() {
     });
   }
   const savedName = localStorage.getItem(NAME_KEY) || '';
+  const savedAvatar = normalizeAvatarId(localStorage.getItem(AVATAR_STORAGE_KEY)) || DEFAULT_AVATAR_ID;
+  app.avatar = savedAvatar;
+  renderAvatarPickers();
+  document.querySelectorAll('#home-avatar-picker, #join-avatar-picker').forEach((picker) => {
+    picker.addEventListener('click', (event) => {
+      const btn = event.target.closest('[data-avatar-pick]');
+      if (btn) setSelectedAvatar(btn.dataset.avatarPick);
+    });
+  });
   $('home-name').value = savedName;
   $('join-name').value = savedName;
 
