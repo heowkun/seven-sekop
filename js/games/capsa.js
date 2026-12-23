@@ -280,7 +280,7 @@ function seatHtml(slot, p, view, ctx) {
   ].filter(Boolean).join(' ');
   return `<div class="${cls}" data-capsa-seat="${p.id}">
     <div class="capsa-seat-badge">
-      <span class="avatar capsa-av ${ctx.avatarClass(idx < 0 ? 0 : idx)}">${ctx.escapeHtml(ctx.initialOf(p.name))}</span>
+      <span class="avatar capsa-av ${ctx.avatarClass(idx < 0 ? 0 : idx)}">${ctx.escapeHtml(ctx.avatarOf ? ctx.avatarOf(p) : ctx.initialOf(p.name))}</span>
       <div class="capsa-seat-meta">
         <span class="capsa-seat-name">${ctx.escapeHtml(p.name)}${p.isBot ? ' <span class="tag-bot">Bot</span>' : ''}</span>
         <span class="capsa-seat-sub">${p.cardCount} kartu · Skor <b>${p.score}</b></span>
@@ -465,7 +465,7 @@ export function render(ctx) {
   // Panel pemain sendiri
   const myTurn = view.phase === 'playing' && view.turn === view.myId;
   $('me-zone').classList.toggle('my-turn', myTurn);
-  $('me-avatar').textContent = ctx.initialOf(me.name);
+  $('me-avatar').textContent = ctx.avatarOf ? ctx.avatarOf(me) : ctx.initialOf(me.name);
   $('me-avatar').className = ctx.avatarClass(meIndex < 0 ? 0 : meIndex);
   $('me-name').textContent = me.name;
   const roleTag = meIndex === 0 ? 'Host · ' : '';
