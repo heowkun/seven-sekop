@@ -83,3 +83,29 @@ export function playingCardFaceHtml(card, { mini = false } = {}) {
 
   return `<span class="c-rank">${label}</span><span class="c-suit">${suitSymbol}</span>`;
 }
+
+/**
+ * Render kipas kartu tertutup milik pemain lain agar terasa seperti duduk semeja.
+ * @param {number} count Jumlah kartu di tangan lawan
+ * @param {{ theme?: 'classic'|'uno', maxVisible?: number, emptyLabel?: string }} [options]
+ */
+export function opponentFanHtml(count, { theme = 'classic', maxVisible = 13, emptyLabel = 'HABIS' } = {}) {
+  const safeCount = Math.max(0, Math.floor(Number(count) || 0));
+  if (!safeCount) {
+    return `<div class="opp-fan is-empty ${theme === 'uno' ? 'is-uno' : ''}"><span class="opp-fan-empty">${emptyLabel}</span></div>`;
+  }
+  const shown = Math.min(maxVisible, safeCount);
+  const spread = shown <= 4 ? 14 : shown <= 7 ? 24 : 38;
+  const maxStep = shown > 1 ? Math.min(13, (spread * 2.2) / (shown - 1)) : 0;
+  const cards = [];
+  for (let i = 0; i < shown; i += 1) {
+    const mid = (shown - 1) / 2;
+    const offset = (i - mid) * maxStep;
+    const tilt = (i - mid) * (shown > 9 ? 2.1 : 3.2);
+    cards.push(
+      `<span class="opp-back-card card back" style="--off:${offset.toFixed(1)}px;--rot:${tilt.toFixed(1)}deg;--idx:${i};" aria-hidden="true"></span>`
+    );
+  }
+  const extra = safeCount > maxVisible ? `<span class="opp-fan-more">+${safeCount - maxVisible}</span>` : '';
+  return `<div class="opp-fan ${theme === 'uno' ? 'is-uno' : ''}" data-count="${safeCount}" aria-label="${safeCount} kartu tertutup">${cards.join('')}${extra}</div>`;
+}
