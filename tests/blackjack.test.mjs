@@ -591,13 +591,17 @@ test('view menyembunyikan kartu tertutup bandar dan hasil selama putaran berjala
   assert.equal(p2.id, 'p2');
   assert.equal(p2.name, 'P2');
   assert.equal(p2.isBot, true);
-  assert.equal(p2.cards.length, 2);
-  assert.equal(p2.total, 16);
+  assert.equal(p2.cards.length, 1, 'selama bermain hanya 1 kartu lawan yang terlihat');
+  assert.equal(p2.hidden, 1, 'sisa kartu lawan disembunyikan');
+  assert.equal(JSON.stringify(p2).includes(s.hands.p2[1]), false, 'kartu tertutup lawan tidak boleh bocor');
+  assert.equal(p2.totalText.includes('+ ?'), true);
   assert.equal(p2.result, null);
   assert.equal(p2.delta, null);
   assert.equal(p2.connected, false);
   assert.equal(p2.isTurn, false);
   assert.equal(view.players.find((p) => p.id === 'p1').connected, true);
+  assert.equal(view.players.find((p) => p.id === 'p1').hidden, 0);
+  assert.equal(view.players.find((p) => p.id === 'p1').cards.length, 2);
   assert.equal('hands' in view, false, 'tangan pemain lain tidak diekspos sebagai map');
 
   const viewP2 = blackjackView(s, 'p2');
