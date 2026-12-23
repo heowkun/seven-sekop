@@ -21,6 +21,9 @@ import {
   playBlackjackLoseSound,
   playBlackjackPushSound,
   playBlackjackFanfareSound,
+  playCapsaComboSound,
+  speakCombo,
+  cancelSpeech,
 } from '../js/sound.js';
 
 test('modul suara aman dipanggil di lingkungan non-browser (Node)', () => {
@@ -49,6 +52,10 @@ test('modul suara aman dipanggil di lingkungan non-browser (Node)', () => {
     playBlackjackLoseSound();
     playBlackjackPushSound();
     playBlackjackFanfareSound();
+    playCapsaComboSound('single');
+    playCapsaComboSound('straightFlush');
+    assert.equal(speakCombo('Straight Flush'), false);
+    cancelSpeech();
   });
 });
 
@@ -90,10 +97,10 @@ test('modul suara Blackjack aman dipanggil dengan AudioContext tiruan', () => {
   };
   try {
     setMuted(false);
-    for (const fn of [playCardFlipSound, playChipSound, playBlackjackWinSound, playBlackjackLoseSound, playBlackjackPushSound, playBlackjackFanfareSound]) {
+    for (const fn of [playCardFlipSound, playChipSound, playBlackjackWinSound, playBlackjackLoseSound, playBlackjackPushSound, playBlackjackFanfareSound, () => playCapsaComboSound('fullHouse')]) {
       const before = calls.length;
       fn();
-      assert.ok(calls.length > before, `${fn.name} harus menjadwalkan suara`);
+      assert.ok(calls.length > before, `${fn.name || 'playCapsaComboSound'} harus menjadwalkan suara`);
     }
     const oscCount = calls.filter((c) => c[0] === 'osc').length;
     assert.ok(oscCount > 10, 'suara Blackjack harus memakai oscillator nada');
