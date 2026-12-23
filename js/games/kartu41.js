@@ -10,7 +10,7 @@ import {
   resetKartu41Match,
 } from '../kartu41-rules.js';
 import { chooseKartu41BotAction } from '../kartu41-bot.js';
-import { isRoyalRank, playingCardFaceHtml } from '../card-art.js';
+import { isRoyalRank, playingCardFaceHtml, opponentFanHtml } from '../card-art.js';
 import {
   playCardDrawSound,
   playCardSlamSound,
@@ -211,13 +211,17 @@ function opponentHtml(player, seatIndex, isTurn, view, ctx) {
   const tags = [];
   if (player.isBot) tags.push('<span class="tag-bot">Bot</span>');
   else if (seatIndex === 0) tags.push('<span class="tag-host">Host</span>');
-  return `<div class="opponent ${isTurn ? 'turn' : ''} ${player.connected === false ? 'offline' : ''}">
-    <span class="${ctx.avatarClass(seatIndex)}">${ctx.escapeHtml(ctx.initialOf(player.name))}</span>
-    <div class="opp-info">
-      <span class="opp-name">${ctx.escapeHtml(player.name)}${tags.join('')}</span>
-      <span class="opp-stats">${player.cardCount} kartu${player.connected === false ? ' · offline' : ''}</span>
+  const av = ctx.avatarOf ? ctx.avatarOf(player) : ctx.initialOf(player.name);
+  return `<div class="opponent opp-seated ${isTurn ? 'turn' : ''} ${player.connected === false ? 'offline' : ''}">
+    <div class="opp-top-row">
+      <span class="${ctx.avatarClass(seatIndex)}">${ctx.escapeHtml(av)}</span>
+      <div class="opp-info">
+        <span class="opp-name">${ctx.escapeHtml(player.name)}${tags.join('')}</span>
+        <span class="opp-stats">${player.cardCount} kartu${player.connected === false ? ' · offline' : ''}</span>
+      </div>
+      <div class="score-badge" title="Total skor">${player.score}</div>
     </div>
-    <div class="score-badge" title="Total skor">${player.score}</div>
+    ${opponentFanHtml(player.cardCount, { theme: 'classic', maxVisible: 6, emptyLabel: 'KOSONG' })}
   </div>`;
 }
 
@@ -439,7 +443,7 @@ export function render(ctx) {
   }
 
   $('me-zone').classList.toggle('my-turn', myTurn);
-  $('me-avatar').textContent = ctx.initialOf(me.name);
+  $('me-avatar').textContent = ctx.avatarOf ? ctx.avatarOf(me) : ctx.initialOf(me.name);
   $('me-avatar').className = ctx.avatarClass(meIndex < 0 ? 0 : meIndex);
   $('me-name').textContent = me.name;
   const roleTag = meIndex === 0 ? 'Host · ' : '';
