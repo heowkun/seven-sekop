@@ -19,6 +19,7 @@ import {
   unoViewForPlayer,
 } from '../uno-rules.js';
 import { chooseUnoBotAction } from '../uno-bot.js';
+import { opponentFanHtml } from '../card-art.js';
 import {
   playCardPlaySound,
   playCardSlamSound,
@@ -149,7 +150,7 @@ export function renderSettings(container, { settings, isHost, onChange }) {
     hint.textContent =
       ruleset === 'noMercy'
         ? 'UNO No Mercy: tumpuk kartu tarik, kartu 0/7 punya efek khusus, tangan 25 kartu tersingkir, bonus 250 poin per pemain tersingkir.'
-        : 'UNO Biasa: aturan klasik 108 kartu. Tidak ada tumpukan kartu tarik dan tidak ada kartu khusus No Mercy.';
+        : 'UNO Biasa: aturan klasik 108 kartu. Saat kena kartu +2/+4, tekan tombol Ambil Kartu untuk menarik penalti (tanpa tumpuk).';
   }
 }
 
@@ -182,7 +183,7 @@ export function handleAction(state, playerId, action) {
   if (action.type === 'draw') return drawUnoCard(state, playerId);
   if (action.type === 'takeDraw') return takeDrawStack(state, playerId);
   if (action.type === 'pass') {
-    if (state.ruleset === 'noMercy' && state.drawStack && state.turn === playerId) return takeDrawStack(state, playerId);
+    if (state.drawStack && state.turn === playerId) return takeDrawStack(state, playerId);
     return passUnoTurn(state, playerId);
   }
   if (action.type === 'callUno') return callUno(state, playerId);
@@ -335,13 +336,20 @@ function opponentHtml(player, seatIndex, isTurn, ctx) {
   const stats = player.eliminated
     ? 'Tersingkir · Mercy'
     : `${player.cardCount} kartu${player.connected === false ? ' · offline' : ''}`;
-  return `<div class="opponent ${isTurn ? 'turn' : ''} ${player.connected === false ? 'offline' : ''} ${player.eliminated ? 'eliminated' : ''}">
-    <span class="${ctx.avatarClass(seatIndex)}">${ctx.escapeHtml(ctx.initialOf(player.name))}</span>
-    <div class="opp-info">
-      <span class="opp-name">${ctx.escapeHtml(player.name)}${tags.join('')}</span>
-      <span class="opp-stats">${stats}</span>
+  const fan = player.eliminated
+    ? '<div class="opp-fan is-empty is-uno"><span class="opp-fan-empty">OUT</span></div>'
+    : opponentFanHtml(player.cardCount, { theme: 'uno', maxVisible: 12, emptyLabel: 'HABIS' });
+  const av = ctx.avatarOf ? ctx.avatarOf(player) : ctx.initialOf(player.name);
+  return `<div class="opponent opp-seated ${isTurn ? 'turn' : ''} ${player.connected === false ? 'offline' : ''} ${player.eliminated ? 'eliminated' : ''}">
+    <div class="opp-top-row">
+      <span class="${ctx.avatarClass(seatIndex)}">${ctx.escapeHtml(av)}</span>
+      <div class="opp-info">
+        <span class="opp-name">${ctx.escapeHtml(player.name)}${tags.join('')}</span>
+        <span class="opp-stats">${stats}</span>
+      </div>
+      <div class="score-badge" title="Total skor">${player.score}</div>
     </div>
-    <div class="score-badge" title="Total skor">${player.score}</div>
+    ${fan}
   </div>`;
 }
 
@@ -428,7 +436,7 @@ export function render(ctx) {
       <div class="uno-pile">
         <button type="button" id="uno-draw" class="uno-deck-btn ${drawDisabled ? 'disabled' : ''}" ${drawDisabled ? 'disabled' : ''} aria-label="Tarik kartu">
           <span class="card mini back"></span>
-          <span class="uno-deck-text">${myTurn ? (stack ? 'Tumpukan tarik' : view.drawnCard ? 'Sudah menarik' : 'Tarik Kartu') : 'Deck'}</span>
+          <span class="uno-deck-text">${myTurn ? (stack ? (noMercy ? 'Tumpukan tarik' : 'Kena penalti') : view.drawnCard ? 'Sudah menarik' : 'Tarik Kartu') : 'Deck'}</span>
           <span class="uno-deck-count">${view.drawCount > 0 ? `${view.drawCount} kartu` : 'Kocok ulang'}</span>
         </button>
       </div>
@@ -443,7 +451,7 @@ export function render(ctx) {
       </div>
       <div class="uno-info">
         <span class="chip">${dirText}</span>
-        ${stack ? `<span class="chip uno-stack-chip">Tumpukan +${stack.total} · min +${stack.last}</span>` : ''}
+        ${stack ? `<span class="chip uno-stack-chip">${noMercy ? `Tumpukan +${stack.total} · min +${stack.last}` : `Penalti tarik +${stack.total}`}</span>` : ''}
         ${view.drawnCard ? `<span class="chip">Kartu tarikan: <b>${cardLabel(view.drawnCard)}</b></span>` : ''}
       </div>
     </div>
@@ -461,7 +469,7 @@ export function render(ctx) {
   if (powerHelp) powerHelp.addEventListener('click', () => openRules(ctx));
 
   $('me-zone').classList.toggle('my-turn', myTurn);
-  $('me-avatar').textContent = ctx.initialOf(me.name);
+  $('me-avatar').textContent = ctx.avatarOf ? ctx.avatarOf(me) : ctx.initialOf(me.name);
   $('me-avatar').className = ctx.avatarClass(myIndex < 0 ? 0 : myIndex);
   $('me-name').textContent = me.name;
   const roleTag = myIndex === 0 ? 'Host · ' : '';
@@ -480,9 +488,12 @@ export function render(ctx) {
     hint.classList.add('danger');
   } else if (myTurn) {
     if (stack) {
-      if (moves.plays.length > 0) {
+      if (noMercy && moves.plays.length > 0) {
         hint.textContent = `Tumpukan +${stack.total}: mainkan kartu tarik +${stack.last} atau lebih (boleh tanpa cocok warna), atau ambil ${stack.total} kartu`;
         hint.classList.add('active');
+      } else if (!noMercy) {
+        hint.textContent = `Kamu terkena kartu +${stack.total}! Tekan tombol Ambil ${stack.total} Kartu untuk menarik ke tanganmu`;
+        hint.classList.add('danger');
       } else {
         hint.textContent = `Tidak ada kartu tarik yang cukup — tekan Ambil ${stack.total} Kartu`;
         hint.classList.add('danger');
