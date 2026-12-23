@@ -286,13 +286,26 @@ function opponentHtml(p, seatIndex, ctx) {
 }
 
 function buildSeatHtml(p, view, ctx, opts) {
-  const { dealPending, pendingBadge, showResultStyles } = opts;
+  const { dealPending, pendingBadge, pendingReveal, showResultStyles } = opts;
   const revealed = view.phase !== 'playing';
+  const hideOpponent = !revealed && p.id !== view.myId;
+  const hiddenCount = hideOpponent ? Math.max(0, Number(p.hidden) || 0) : 0;
   const result = p.result || null;
-  const cardsHtml = (p.cards || [])
-    .map((card, i) => flipCardHtml(card, { key: `${p.id}:${i}`, pending: dealPending }))
+  let cardsHtml = (p.cards || [])
+    .map((card, i) => flipCardHtml(card, {
+      key: `${p.id}:${i}`,
+      pending: dealPending,
+      isBack: pendingReveal && p.id !== view.myId && i > 0,
+    }))
     .join('');
-  const info = playerTotalInfo(p);
+  for (let i = 0; i < hiddenCount; i += 1) {
+    cardsHtml += flipCardHtml(null, { key: `${p.id}:${(p.cards || []).length + i}`, hidden: true, pending: dealPending });
+  }
+  const info = hideOpponent && hiddenCount > 0
+    ? { label: p.totalText || `${p.total} + ?`, cls: 'bj-total is-hidden' }
+    : pendingReveal && p.id !== view.myId && (p.cards || []).length > 1
+      ? { label: `${handValue([p.cards[0]]).total} + ?`, cls: 'bj-total is-hidden' }
+      : playerTotalInfo(p);
   const seatResult = revealed && result ? result : null;
   const isWinner = seatResult === 'win' || seatResult === 'blackjack';
   const isLoser = seatResult === 'lose' || seatResult === 'bust';
@@ -321,7 +334,7 @@ function buildSeatHtml(p, view, ctx, opts) {
     </div>
     <div class="bj-seat-cards">${cardsHtml}</div>
     <div class="bj-seat-foot">
-      <span class="${info.cls}">${info.label}</span>
+      <span class="${info.cls}" data-bj-seat-total="${p.id}">${info.label}</span>
       ${chipHtml(p.bet, p.id)}
       <span class="bj-seat-score" title="Total skor">Skor <b>${p.score}</b></span>
     </div>
@@ -596,7 +609,8 @@ export function render(ctx) {
   const pendingReveal = animate && !!revealEntry;
   const actionEntry = !dealEvent ? hitEntry || doubleEntry || null : null;
   const actionPlayer = actionEntry ? view.players.find((p) => p.id === actionEntry.playerId) || null : null;
-  const actionCardIndex = actionPlayer && actionPlayer.cards.length ? actionPlayer.cards.length - 1 : -1;
+  const actionCardCount = actionPlayer ? (actionPlayer.cards || []).length + (Number(actionPlayer.hidden) || 0) : 0;
+  const actionCardIndex = actionCardCount > 0 ? actionCardCount - 1 : -1;
   const drawCount = pendingReveal ? Math.max(0, (view.dealer.cards || []).length - 2) : 0;
 
   const seatCount = view.players.length;
@@ -746,7 +760,7 @@ export function render(ctx) {
         const el = findCardEl(key);
         if (!el) return;
         el.classList.remove('bj-pending');
-        const isHole = key === 'dealer:1';
+        const isHole = key === 'dealer:1' || el.classList.contains('is-back');
         animateFly(el, shoeEl, { flip: !isHole, duration: 380, flipDelay: 90 });
         playCardDealSound();
       }, 40 + idx * dealStep);
@@ -765,7 +779,7 @@ export function render(ctx) {
         const el = findCardEl(key);
         if (!el) return;
         el.classList.remove('bj-pending');
-        animateFly(el, shoeEl, { flip: true, duration: 400, flipDelay: 95 });
+        animateFly(el, shoeEl, { flip: !el.classList.contains('is-back'), duration: 400, flipDelay: 95 });
         playCardDealSound();
       }, 30);
     }
@@ -788,6 +802,21 @@ export function render(ctx) {
       applyDealerStep(dealerSteps[0]);
       const dealerEl = stageEl.querySelector('.bj-dealer');
       if (dealerEl) dealerEl.classList.add('revealed');
+      // Buka kartu tertutup pemain lain secara bersamaan
+      for (const p of view.players) {
+        if (p.id === view.myId) continue;
+        (p.cards || []).forEach((_, idx) => {
+          if (idx === 0) return;
+          const cardEl = stageEl.querySelector(`[data-bj-card="${p.id}:${idx}"]`);
+          if (cardEl && cardEl.classList.contains('is-back')) flipHoleCard(cardEl);
+        });
+        const totalEl = stageEl.querySelector(`[data-bj-seat-total="${p.id}"]`);
+        if (totalEl) {
+          const info = playerTotalInfo(p);
+          totalEl.textContent = info.label;
+          totalEl.className = info.cls;
+        }
+      }
       playCardFlipSound();
     }, tReveal);
     for (let i = 0; i < drawCount; i += 1) {
@@ -854,11 +883,20 @@ export function openHistory(ctx) {
       if (entry.type === 'blackjack') return `<b>${nameOfId(entry.playerId)}</b> mendapat <b>Blackjack</b> alami!`;
       if (entry.type === 'hit') {
         const extra = entry.bust ? ' — <b>BUST!</b>' : entry.autoStand ? ' — otomatis stand' : '';
+        if (entry.hidden || !entry.card) {
+          return `<b>${nameOfId(entry.playerId)}</b> hit kartu tertutup${extra}`;
+        }
         return `<b>${nameOfId(entry.playerId)}</b> hit ${cardInline(entry.card)} · total ${fmtTotal(entry.total, entry.soft)}${extra}`;
       }
-      if (entry.type === 'stand') return `<b>${nameOfId(entry.playerId)}</b> stand di ${entry.total}`;
+      if (entry.type === 'stand') {
+        if (entry.hidden || !Number.isFinite(entry.total)) return `<b>${nameOfId(entry.playerId)}</b> stand`;
+        return `<b>${nameOfId(entry.playerId)}</b> stand di ${entry.total}`;
+      }
       if (entry.type === 'double') {
         const bust = entry.bust ? ' — <b>BUST!</b>' : '';
+        if (entry.hidden || !entry.card) {
+          return `<b>${nameOfId(entry.playerId)}</b> double · taruhan ${entry.bet} · kartu tertutup${bust}`;
+        }
         return `<b>${nameOfId(entry.playerId)}</b> double · taruhan ${entry.bet} · kartu ${cardInline(entry.card)} · total ${fmtTotal(entry.total, entry.soft)}${bust}`;
       }
       if (entry.type === 'dealerReveal') return `Bandar membuka kartu tertutup ${cardInline(entry.card)} · total ${entry.total}`;
@@ -890,6 +928,7 @@ export function openRules(ctx) {
       <li>Di giliranmu pilih <strong>Hit</strong> (tambah 1 kartu), <strong>Stand</strong> (selesai), atau <strong>Double</strong> (hanya di 2 kartu pertama: taruhan lipat menjadi 20 poin, dapat 1 kartu, lalu otomatis stand). Split belum tersedia.</li>
       <li><strong>Bust</strong> jika total kartumu melewati 21 — langsung kalah.</li>
       <li><strong>Blackjack alami</strong> (2 kartu pertama = 21) membayar <strong>+15</strong> (3:2). Menang biasa <strong>+10</strong>, double menang <strong>+20</strong>, kalah −10 (double −20), seri (push) 0.</li>
+      <li>Sama seperti bandar, <strong>kartu pemain lain hanya terlihat 1 kartu</strong> selama putaran berlangsung; kartu lainnya tertutup dan baru dibuka di akhir putaran.</li>
       <li>Bandar membagikan 1 kartu tertutup yang <strong>dibuka di akhir putaran</strong>, lalu menarik kartu sampai totalnya <strong>17 atau lebih</strong> (termasuk soft 17). Bandar yang bust membuat semua pemain yang tidak bust menang.</li>
       <li>Bandar dengan Blackjack alami mengalahkan semua pemain, kecuali pemain dengan Blackjack alami (seri).</li>
       <li>Pemain dengan total skor tertinggi yang mencapai <strong>target</strong> menjadi juara (target bisa diatur 50–1000, default 100). Tekan <strong>Hasil</strong> kapan saja untuk melihat rincian putaran terakhir.</li>
