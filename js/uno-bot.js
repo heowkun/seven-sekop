@@ -76,7 +76,7 @@ export function chooseUnoBotAction(state, playerId, rng = Math.random) {
   const hand = state.hands[playerId] || [];
   const called = !!(state.unoCalled && state.unoCalled[playerId]);
   const pending = Array.isArray(state.unoPending) ? state.unoPending : [];
-  if (state.ruleset !== 'noMercy' || !state.drawStack) {
+  if (!state.drawStack) {
     if (hand.length === 1 && !called) return { type: 'callUno' };
     if (pending.some((id) => id !== playerId)) return { type: 'callUno' };
   }
