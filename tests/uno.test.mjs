@@ -567,7 +567,20 @@ test('+2 memberi 2 kartu ke pemain berikut dan melewatinya (3 pemain)', () => {
     turn: 'p1',
   });
   assert.equal(playUnoCard(state, 'p1', 'R+2').ok, true);
+  // UNO Biasa: kartu tidak langsung masuk ke tangan p2, tapi menunggu tombol Ambil 2 Kartu.
+  assert.deepEqual(state.hands.p2, ['Y1']);
+  assert.equal(state.turn, 'p2');
+  assert.deepEqual(state.drawStack, { total: 2, last: 2 });
+  assert.equal(playUnoCard(state, 'p2', 'Y1').ok, false);
+  assert.equal(drawUnoCard(state, 'p2').ok, false);
+  const mv = legalMoves(state, 'p2');
+  assert.equal(mv.canTake, true);
+  assert.equal(mv.takeTotal, 2);
+  assert.equal(mv.canDraw, false);
+  assert.deepEqual(mv.plays, []);
+  assert.equal(takeDrawStack(state, 'p2').ok, true);
   assert.deepEqual(state.hands.p2, ['Y1', 'B4', 'B5']);
+  assert.equal(state.drawStack, null);
   assert.equal(state.turn, 'p3');
 });
 
@@ -588,6 +601,10 @@ test('Wild: wajib pilih warna, W+4 beri 4 kartu dan lewati target', () => {
   assert.equal(playUnoCard(state, 'p1', 'W+4', 'Z').ok, false);
   assert.equal(playUnoCard(state, 'p1', 'W+4', 'B').ok, true);
   assert.equal(state.color, 'B');
+  assert.equal(state.hands.p2.length, 1);
+  assert.equal(state.turn, 'p2');
+  assert.deepEqual(state.drawStack, { total: 4, last: 4 });
+  assert.equal(takeDrawStack(state, 'p2').ok, true);
   assert.equal(state.hands.p2.length, 5);
   assert.equal(state.turn, 'p3');
 });
@@ -1260,9 +1277,13 @@ test('Main semua: kartu +2 warna bebas di mode klasik dibayar total dan melewati
   assert.equal(playUnoCards(state, 'p1', ['R+2', 'B+2'], null).ok, false);
   const res = playUnoCards(state, 'p1', ['R+2', 'B+2'], 'B');
   assert.equal(res.ok, true);
-  assert.equal(res.drawn, 4);
+  assert.equal(res.stack, 4);
   assert.equal(state.color, 'B');
   assert.deepEqual(state.hands.p1, ['G2']);
+  assert.equal(state.hands.p2.length, 1);
+  assert.equal(state.turn, 'p2');
+  assert.deepEqual(state.drawStack, { total: 4, last: 2 });
+  assert.equal(takeDrawStack(state, 'p2').ok, true);
   assert.equal(state.hands.p2.length, 5);
   assert.equal(state.turn, 'p3');
   assert.equal(topCard(state), 'B+2');
@@ -1280,6 +1301,9 @@ test('Main semua: kartu +2 warna bebas di mode klasik dibayar total dan melewati
   const r2 = playUnoCards(sameColor, 'p1', ['R+2', 'R+2'], null);
   assert.equal(r2.ok, true);
   assert.equal(sameColor.color, 'R');
+  assert.equal(sameColor.hands.p2.length, 1);
+  assert.equal(sameColor.turn, 'p2');
+  assert.equal(takeDrawStack(sameColor, 'p2').ok, true);
   assert.equal(sameColor.hands.p2.length, 5);
   assert.equal(sameColor.turn, 'p3');
 
@@ -1308,6 +1332,10 @@ test('Main semua: kartu hitam klasik digabung dengan satu warna dan total tarika
   const res = playUnoCards(state, 'p1', ['W', 'W+4'], 'G');
   assert.equal(res.ok, true);
   assert.equal(state.color, 'G');
+  assert.equal(state.hands.p2.length, 1);
+  assert.equal(state.turn, 'p2');
+  assert.deepEqual(state.drawStack, { total: 4, last: 4 });
+  assert.equal(takeDrawStack(state, 'p2').ok, true);
   assert.equal(state.hands.p2.length, 5);
   assert.equal(state.turn, 'p3');
   assert.equal(topCard(state), 'W+4');
@@ -1461,6 +1489,7 @@ test('simulasi bot penuh 2–6 pemain sampai game selesai tanpa aksi ilegal', ()
         let res;
         if (action.type === 'play') res = playUnoCard(state, state.turn, action.card, action.color, rng, !!action.uno);
         else if (action.type === 'draw') res = drawUnoCard(state, state.turn, rng);
+        else if (action.type === 'takeDraw') res = takeDrawStack(state, state.turn, rng);
         else if (action.type === 'callUno') res = callUno(state, state.turn, rng);
         else res = passUnoTurn(state, state.turn);
         assert.equal(res.ok, true, `n=${n} seed=${seed}: ${JSON.stringify(action)} -> ${res.error}`);
