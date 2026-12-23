@@ -6365,6 +6365,164 @@ input {
   }
 }
 
+/* ============================================================
+   Pemilih Avatar Hewan & Kipas Kartu Lawan
+   ============================================================ */
+.avatar {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.avatar-picker {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.avatar-pick {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: rgba(8, 26, 19, 0.72);
+  border-radius: 10px;
+  aspect-ratio: 1 / 1;
+  min-height: 36px;
+  padding: 0;
+  font-size: 19px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.avatar-pick:hover {
+  transform: translateY(-1px);
+  border-color: var(--line-strong);
+  background: rgba(20, 56, 42, 0.85);
+}
+
+.avatar-pick.active {
+  border-color: var(--gold);
+  background: rgba(232, 197, 116, 0.18);
+  box-shadow: 0 0 0 2px rgba(232, 197, 116, 0.28);
+  transform: scale(1.06);
+}
+
+.avatar-pick:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.opponent.opp-seated {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 158px;
+  max-width: 248px;
+  padding: 7px 10px 8px;
+}
+
+.opp-top-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.opp-fan {
+  position: relative;
+  height: 38px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.opp-fan.is-empty {
+  height: 24px;
+}
+
+.opp-back-card.card.back {
+  position: absolute;
+  width: 24px;
+  height: 34px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1.25px solid rgba(255, 240, 210, 0.78);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.48);
+  background:
+    repeating-linear-gradient(45deg, rgba(212, 156, 72, 0.22) 0 3px, transparent 3px 6px),
+    linear-gradient(145deg, #5d1f1d 0%, #340f10 100%);
+  transform: translateX(var(--off, 0px)) rotate(var(--rot, 0deg));
+  transform-origin: center 150%;
+  pointer-events: none;
+}
+
+.opp-fan.is-uno .opp-back-card.card.back {
+  border-color: rgba(255, 255, 255, 0.86);
+  background:
+    radial-gradient(ellipse 68% 48% at 50% 50%, #e03a34 0 88%, #ffd154 90% 96%, transparent 98%),
+    linear-gradient(145deg, #1b1b22 0%, #0d0d12 100%);
+}
+
+.opp-fan-empty {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--gold);
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(232, 197, 116, 0.4);
+  background: rgba(232, 197, 116, 0.1);
+}
+
+.opp-fan-more {
+  position: absolute;
+  right: 2px;
+  bottom: 0;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(12, 32, 24, 0.92);
+  border: 1px solid rgba(232, 197, 116, 0.55);
+  color: var(--gold);
+  z-index: 20;
+}
+
+@media (max-width: 640px) {
+  .avatar-picker {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: 5px;
+  }
+
+  .avatar-pick {
+    min-height: 32px;
+    font-size: 16px;
+  }
+
+  .opponent.opp-seated {
+    min-width: 132px;
+    max-width: 48%;
+    padding: 6px 8px;
+    gap: 5px;
+  }
+
+  .opp-fan {
+    height: 32px;
+  }
+
+  .opp-back-card.card.back {
+    width: 20px;
+    height: 28px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
