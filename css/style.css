@@ -5704,6 +5704,667 @@ input {
   }
 }
 
+/* ---------- Capsa Banting: suasana meja bar ---------- */
+#screen-game[data-game="capsa"] {
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(214, 146, 56, 0.22), transparent 54%),
+    radial-gradient(circle at 12% 85%, rgba(120, 62, 24, 0.26), transparent 44%),
+    radial-gradient(circle at 88% 82%, rgba(92, 46, 20, 0.28), transparent 44%),
+    linear-gradient(180deg, #1b110b 0%, #120b07 52%, #0e0906 100%);
+}
+
+#screen-game[data-game="capsa"] .opponents {
+  display: none;
+}
+
+#screen-game[data-game="capsa"] .table-zone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 14px 8px;
+}
+
+#screen-game[data-game="capsa"] .table-rows {
+  display: block;
+  width: 100%;
+  max-width: 1040px;
+  margin: 0 auto;
+}
+
+#screen-game[data-game="capsa"] .me-zone {
+  background: linear-gradient(180deg, rgba(44, 26, 15, 0.94), rgba(22, 13, 8, 0.98));
+  border-top: 1px solid rgba(226, 179, 98, 0.28);
+  box-shadow: 0 -10px 28px rgba(0, 0, 0, 0.45);
+}
+
+#screen-game[data-game="capsa"] .me-zone.my-turn {
+  border-top-color: rgba(247, 198, 99, 0.62);
+  box-shadow: 0 -12px 34px rgba(240, 179, 77, 0.16);
+}
+
+.capsa-bar-stage {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.capsa-bar-table {
+  position: relative;
+  width: 100%;
+  min-height: 410px;
+  padding: 18px 20px;
+  border-radius: 110px / 54px;
+  border: 14px solid #3f2212;
+  background:
+    radial-gradient(ellipse at 50% 42%, rgba(28, 96, 68, 0.95) 0%, rgba(16, 62, 44, 0.97) 58%, rgba(8, 36, 26, 0.99) 100%);
+  box-shadow:
+    0 20px 55px rgba(0, 0, 0, 0.68),
+    inset 0 0 0 2px rgba(228, 182, 98, 0.46),
+    inset 0 0 0 6px rgba(10, 26, 19, 0.62),
+    inset 0 18px 60px rgba(0, 0, 0, 0.42),
+    0 0 0 1px rgba(210, 152, 74, 0.28);
+  display: grid;
+  grid-template-columns: minmax(175px, 220px) minmax(300px, 1fr) minmax(175px, 220px);
+  grid-template-rows: auto 1fr auto;
+  grid-template-areas:
+    ". top ."
+    "left center right"
+    ". . .";
+  gap: 10px 18px;
+  align-items: center;
+  overflow: hidden;
+}
+
+.capsa-bar-lamp {
+  position: absolute;
+  inset: -12% 18% 36%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, rgba(255, 206, 122, 0.17) 0%, rgba(255, 190, 92, 0.04) 48%, transparent 72%);
+  pointer-events: none;
+}
+
+.capsa-bar-inlay {
+  position: absolute;
+  inset: 14px 20px;
+  border-radius: 90px / 44px;
+  border: 1px solid rgba(232, 192, 114, 0.16);
+  pointer-events: none;
+}
+
+/* Dekorasi meja bar: tatakan gelas & gelas amber samar */
+.capsa-coaster {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1.5px dashed rgba(214, 168, 92, 0.28);
+  background: rgba(68, 38, 18, 0.34);
+  pointer-events: none;
+}
+.capsa-coaster.coaster-a { left: 26px; bottom: 20px; }
+.capsa-coaster.coaster-b { right: 28px; top: 20px; }
+
+.capsa-drink {
+  position: absolute;
+  left: 34px;
+  bottom: 28px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 36%, rgba(255, 224, 146, 0.55), rgba(188, 98, 22, 0.42) 64%, rgba(62, 26, 8, 0.55));
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45), inset 0 0 0 2px rgba(255, 240, 205, 0.22);
+  pointer-events: none;
+}
+
+/* Kursi lawan & kartu tertutup */
+.capsa-seat {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+
+.capsa-seat.slot-top { grid-area: top; }
+.capsa-seat.slot-left { grid-area: left; justify-self: start; }
+.capsa-seat.slot-right { grid-area: right; justify-self: end; }
+.capsa-seat.passed { opacity: 0.62; }
+.capsa-seat.offline { opacity: 0.48; filter: grayscale(0.45); }
+
+.capsa-seat-badge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px 5px 6px;
+  border-radius: 999px;
+  background: rgba(24, 14, 9, 0.84);
+  border: 1px solid rgba(224, 178, 98, 0.26);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.36);
+  max-width: 100%;
+}
+
+.capsa-seat.turn .capsa-seat-badge {
+  border-color: rgba(250, 204, 108, 0.85);
+  box-shadow: 0 0 0 2px rgba(250, 204, 108, 0.24), 0 8px 20px rgba(0, 0, 0, 0.48);
+}
+
+.capsa-av {
+  width: 28px !important;
+  height: 28px !important;
+  font-size: 12px !important;
+  flex: none;
+}
+
+.capsa-seat-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.18;
+}
+
+.capsa-seat-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #f8ecd4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.capsa-seat-sub {
+  font-size: 10.5px;
+  color: rgba(242, 224, 188, 0.72);
+  white-space: nowrap;
+}
+
+.capsa-seat-sub b {
+  color: #f4cf7a;
+}
+
+.capsa-tag {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 2px 6px;
+  border-radius: 999px;
+  flex: none;
+}
+
+.capsa-tag.turn { background: #f3c462; color: #2b1908; }
+.capsa-tag.pass { background: rgba(255, 255, 255, 0.14); color: #e6d7bd; }
+.capsa-tag.lead { background: rgba(94, 212, 152, 0.22); color: #9ff2c4; border: 1px solid rgba(94, 212, 152, 0.4); }
+.capsa-tag.win { background: #52d18e; color: #092416; }
+
+.capsa-fan {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.capsa-fan.is-top {
+  width: 170px;
+  height: 58px;
+}
+
+.capsa-fan.is-side {
+  width: 72px;
+  height: 164px;
+}
+
+.capsa-back-card.card.back {
+  position: absolute;
+  width: 36px;
+  height: 50px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1.5px solid rgba(255, 240, 210, 0.72);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45);
+  background:
+    repeating-linear-gradient(45deg, rgba(212, 156, 72, 0.22) 0 4px, transparent 4px 8px),
+    linear-gradient(145deg, #5d1f1d 0%, #371011 100%);
+  pointer-events: none;
+}
+
+.capsa-fan.is-top .capsa-back-card {
+  transform: translateX(var(--off)) rotate(var(--rot));
+  transform-origin: center 140%;
+}
+
+.capsa-fan.is-side .capsa-back-card {
+  transform: translateY(var(--off)) rotate(var(--rot));
+  transform-origin: center center;
+}
+
+.capsa-seat-empty {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #f3c462;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(243, 196, 98, 0.5);
+  background: rgba(243, 196, 98, 0.12);
+}
+
+/* Tengah meja: kartu dimainkan & banner kombinasi */
+.capsa-center {
+  grid-area: center;
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 175px;
+  min-width: 0;
+  padding-top: 18px;
+}
+
+.capsa-pile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.capsa-pile.empty {
+  padding: 20px 26px;
+  border-radius: 16px;
+  border: 1.5px dashed rgba(232, 192, 114, 0.28);
+  background: rgba(10, 28, 20, 0.34);
+}
+
+.capsa-pile-empty-text {
+  font-size: 13px;
+  color: rgba(246, 232, 202, 0.78);
+  text-align: center;
+}
+
+.capsa-pile-empty-text b {
+  color: #f5cd74;
+}
+
+.capsa-pile-cards {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 98px;
+}
+
+.capsa-played-card.card {
+  --hand-w: 66px;
+  --hand-h: 94px;
+  width: 66px;
+  height: 94px;
+  font-size: 28px;
+  margin-left: -18px;
+  transform: rotate(var(--rot, 0deg));
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.48);
+  pointer-events: none;
+}
+
+.capsa-played-card.card .c-suit {
+  font-size: 32px;
+  line-height: 1.05;
+}
+
+.capsa-played-card.card:first-child {
+  margin-left: 0;
+}
+
+.capsa-pile.is-rare .capsa-played-card {
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.5), 0 0 14px rgba(246, 199, 98, 0.28);
+}
+
+.capsa-pile.is-epic .capsa-played-card {
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.55), 0 0 18px rgba(255, 166, 72, 0.48);
+}
+
+.capsa-pile.is-legend .capsa-played-card {
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.58), 0 0 24px rgba(255, 212, 102, 0.78);
+}
+
+.capsa-pile-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.capsa-combo-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  background: rgba(24, 14, 9, 0.85);
+  border: 1px solid rgba(232, 192, 114, 0.4);
+  color: #f5d896;
+}
+
+.capsa-combo-pill.is-rare { border-color: rgba(132, 224, 186, 0.65); color: #b5f8da; }
+.capsa-combo-pill.is-epic { border-color: rgba(255, 178, 86, 0.78); color: #ffd493; }
+.capsa-combo-pill.is-legend { background: linear-gradient(90deg, #f3b84c, #ffe08a); color: #2b1605; border-color: transparent; }
+
+.capsa-pile-owner {
+  font-size: 11.5px;
+  color: rgba(245, 232, 206, 0.76);
+}
+
+.capsa-callout {
+  position: absolute;
+  top: -12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.09em;
+  color: #2b1605;
+  background: linear-gradient(90deg, #f1c15d, #ffe299);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+  pointer-events: none;
+  animation: capsaCallout 1.45s cubic-bezier(.22,.72,.28,1) forwards;
+}
+
+.capsa-callout.is-pass {
+  background: rgba(28, 22, 18, 0.9);
+  color: #e6d6bc;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.capsa-callout.is-epic,
+.capsa-callout.is-legend {
+  font-size: 15px;
+  padding: 6px 18px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 24px rgba(255, 202, 86, 0.65);
+}
+
+@keyframes capsaCallout {
+  0% { opacity: 0; transform: translate(-50%, 10px) scale(0.75); }
+  14% { opacity: 1; transform: translate(-50%, 0) scale(1.06); }
+  26% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  78% { opacity: 1; transform: translate(-50%, -4px) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -18px) scale(0.95); }
+}
+
+.capsa-bar-caption {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  color: rgba(236, 198, 122, 0.34);
+  margin-top: 2px;
+}
+
+.capsa-sparks {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.capsa-sparks i {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--c, #ffd87a);
+  box-shadow: 0 0 8px var(--c, #ffd87a);
+  animation: capsaSpark var(--d, 560ms) ease-out forwards;
+}
+
+@keyframes capsaSpark {
+  0% { opacity: 1; transform: translate(0, 0) scale(1) rotate(0deg); }
+  100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.25) rotate(180deg); }
+}
+
+/* Tangan & kontrol Capsa */
+#screen-game[data-game="capsa"] .hand {
+  display: block;
+  overflow: visible;
+  padding: 2px 0 0;
+}
+
+.capsa-hand-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.capsa-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.capsa-preview {
+  font-size: 12px;
+  font-weight: 700;
+  color: rgba(242, 224, 188, 0.78);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(14, 9, 6, 0.56);
+  border: 1px solid rgba(226, 179, 98, 0.22);
+}
+
+.capsa-preview.valid {
+  color: #a8f5cb;
+  border-color: rgba(94, 212, 152, 0.55);
+  background: rgba(20, 74, 48, 0.45);
+}
+
+.capsa-preview.invalid {
+  color: #ffb8b8;
+  border-color: rgba(242, 114, 114, 0.45);
+  background: rgba(92, 24, 24, 0.35);
+}
+
+.capsa-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.capsa-hand-cards {
+  --hand-w: 66px;
+  --hand-h: 94px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 0;
+  overflow-x: auto;
+  overflow-y: visible;
+  padding: 24px 14px 8px;
+}
+
+.capsa-hand-card.card.hand-card {
+  width: var(--hand-w);
+  height: var(--hand-h);
+  font-size: calc(var(--hand-w) * 0.42);
+  margin-left: -16px;
+  flex: none;
+  box-sizing: border-box;
+  position: relative;
+  transform: none;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.capsa-hand-card.card.hand-card:hover {
+  transform: translateY(-10px);
+  z-index: 4;
+}
+
+.capsa-hand-card.card.hand-card.deal-in {
+  animation: none;
+}
+
+.capsa-hand-card.card.hand-card:first-child {
+  margin-left: 0;
+}
+
+.capsa-hand-card.card.hand-card:hover {
+  transform: translateY(-10px);
+  z-index: 4;
+}
+
+.capsa-hand-card.card.hand-card.selected {
+  transform: translateY(-20px);
+  border-color: #f6c85c;
+  box-shadow: 0 12px 24px rgba(0, 0, 0, 0.55), 0 0 0 2px #f6c85c, 0 0 18px rgba(246, 200, 92, 0.42);
+  z-index: 6;
+}
+
+.capsa-hand-card.card.hand-card.is-opening {
+  box-shadow: 0 0 0 2px rgba(246, 200, 92, 0.7), 0 0 16px rgba(246, 200, 92, 0.38);
+}
+
+.capsa-res-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  align-items: center;
+}
+
+.capsa-res-cards .card.mini {
+  width: 34px;
+  height: 48px;
+}
+
+@media (max-width: 720px) {
+  .capsa-bar-table {
+    border-width: 9px;
+    border-radius: 36px;
+    padding: 12px 10px;
+    min-height: 330px;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: auto auto auto;
+    grid-template-areas:
+      "top top"
+      "left right"
+      "center center";
+    gap: 8px 6px;
+  }
+
+  .capsa-coaster,
+  .capsa-drink {
+    display: none;
+  }
+
+  .capsa-seat.slot-left,
+  .capsa-seat.slot-right {
+    justify-self: center;
+  }
+
+  .capsa-fan.is-top {
+    width: 150px;
+    height: 46px;
+  }
+
+  .capsa-fan.is-side {
+    width: 112px;
+    height: 44px;
+  }
+
+  .capsa-fan.is-side .capsa-back-card {
+    transform: translateX(calc(var(--off) * 0.8)) rotate(calc((var(--idx, 0) - 3) * 1.5deg));
+  }
+
+  .capsa-back-card.card.back {
+    width: 28px;
+    height: 40px;
+  }
+
+  .capsa-seat-badge {
+    padding: 4px 8px 4px 4px;
+    gap: 5px;
+  }
+
+  .capsa-seat-name {
+    font-size: 11px;
+    max-width: 102px;
+  }
+
+  .capsa-seat-name .tag-bot {
+    display: none;
+  }
+
+  .capsa-seat-sub {
+    font-size: 9.5px;
+  }
+
+  .capsa-center {
+    min-height: 132px;
+    gap: 6px;
+    padding-top: 18px;
+  }
+
+  .capsa-played-card.card {
+    --hand-w: 50px;
+    --hand-h: 72px;
+    width: 50px;
+    height: 72px;
+    font-size: 21px;
+    margin-left: -16px;
+  }
+
+  .capsa-played-card.card .c-suit {
+    font-size: 24px;
+  }
+
+  .capsa-pile-cards {
+    min-height: 76px;
+  }
+
+  .capsa-controls {
+    justify-content: center;
+  }
+
+  .capsa-btns {
+    justify-content: center;
+    gap: 4px;
+  }
+
+  .capsa-btns .btn-sm {
+    padding: 6px 9px;
+    font-size: 11.5px;
+  }
+
+  .capsa-hand-cards {
+    --hand-w: 48px;
+    --hand-h: 70px;
+    justify-content: flex-start;
+    padding: 22px 14px 6px;
+  }
+
+  .capsa-hand-card.card.hand-card {
+    width: 48px;
+    height: 70px;
+    font-size: 19px;
+    margin-left: -20px;
+  }
+
+  .capsa-hand-card.card.hand-card .c-suit {
+    font-size: 22px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
