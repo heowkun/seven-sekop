@@ -8,6 +8,7 @@ import * as truf from '../js/games/truf.js';
 import * as kartu41 from '../js/games/kartu41.js';
 import * as tebakKata from '../js/games/tebak-kata.js';
 import * as blackjack from '../js/games/blackjack.js';
+import * as capsa from '../js/games/capsa.js';
 import { viewForPlayer, playCard } from '../js/rules.js';
 import { isRoyalRank, playingCardFaceHtml } from '../js/card-art.js';
 
@@ -31,8 +32,8 @@ const REQUIRED = [
 
 test('registry game: default Seven Sekop, id unik, kontrak adapter lengkap', () => {
   assert.equal(DEFAULT_GAME_ID, 'seven-sekop');
-  assert.equal(GAME_LIST.length, 7);
-  assert.deepEqual(Object.keys(GAMES).sort(), ['blackjack', 'kartu41', 'ludo', 'seven-sekop', 'tebak-kata', 'truf', 'uno']);
+  assert.equal(GAME_LIST.length, 8);
+  assert.deepEqual(Object.keys(GAMES).sort(), ['blackjack', 'capsa', 'kartu41', 'ludo', 'seven-sekop', 'tebak-kata', 'truf', 'uno']);
   const ids = new Set();
   for (const game of GAME_LIST) {
     const { meta } = game;
@@ -594,6 +595,55 @@ test('adapter Blackjack: settings, state, view, aksi, bot, hasil, dan reset', ()
   assert.equal(state.players.every((p) => p.score === 0), true);
   assert.equal(state.lastRound, null);
   assert.equal(blackjack.resetViewState(), undefined);
+});
+
+test('adapter Capsa: settings, state, view, aksi, bot, hasil, dan reset', () => {
+  assert.deepEqual(capsa.defaultSettings(), { target: 100 });
+  assert.deepEqual(capsa.normalizeSettings({ target: 5 }), { target: 30 });
+  assert.deepEqual(capsa.normalizeSettings({ target: 9999 }), { target: 500 });
+  assert.equal(capsa.meta.id, 'capsa');
+  assert.equal(capsa.meta.minPlayers, 2);
+  assert.equal(capsa.meta.maxPlayers, 4);
+
+  const players = [1, 2, 3, 4].map((i) => ({ id: 'p' + i, name: 'P' + i, isBot: i > 1 }));
+  let seed = 8888;
+  const rng = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const state = capsa.createState(players, { target: 50 }, rng);
+  assert.equal(state.phase, 'playing');
+  assert.equal(state.target, 50);
+
+  const v = capsa.viewForPlayer(state, 'p1', { connected: { p1: true, p2: false }, extra: { code: 'CPSA' } });
+  assert.equal(v.code, 'CPSA');
+  assert.equal(v.myCards.length, 13);
+  assert.equal(v.players.find((p) => p.id === 'p2').connected, false);
+  assert.equal(v.players.find((p) => p.id === 'p2').remainingCards, null);
+  assert.equal(capsa.resultsKey(v), null);
+  assert.equal(capsa.botDelayMs(state, { type: 'start' }) > 0, true);
+
+  let guard = 0;
+  while (state.phase !== 'gameEnd' && guard < 6000) {
+    guard += 1;
+    if (state.phase === 'roundEnd') {
+      const done = capsa.viewForPlayer(state, 'p1');
+      assert.ok(capsa.resultsKey(done));
+      assert.equal(capsa.nextRound(state, rng).ok, true);
+      continue;
+    }
+    const actor = state.turn;
+    const act = capsa.botAction(state, actor);
+    assert.ok(act);
+    assert.equal(capsa.handleAction(state, actor, act).ok, true);
+  }
+  assert.equal(state.phase, 'gameEnd');
+  assert.ok(capsa.resultsKey(capsa.viewForPlayer(state, 'p1')));
+  assert.equal(capsa.reset(state, rng).ok, true);
+  assert.equal(state.phase, 'playing');
+  assert.equal(state.round, 1);
+  assert.equal(state.players.every((p) => p.score === 0), true);
+  assert.equal(capsa.resetViewState(), undefined);
 });
 
 test('engine 7S tetap kompatibel dengan adapter', () => {
