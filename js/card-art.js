@@ -26,7 +26,8 @@ function royalSvg(rank, red, suitSymbol) {
       <circle cx="21.5" cy="27" r="1" fill="${accent}"/>
       <circle cx="26.5" cy="27" r="1" fill="${accent}"/>
       <path d="M22 30.5C23.2 31.5 24.8 31.5 26 30.5" stroke="${accent}" stroke-width="1.1" stroke-linecap="round"/>
-      <text x="24" y="51" text-anchor="middle" font-size="9" fill="${goldBright}">${suitSymbol}</text>
+      <circle cx="24" cy="48.2" r="6.4" fill="#fffaf0" stroke="${gold}" stroke-width="1"/>
+      <text x="24" y="52.3" text-anchor="middle" font-size="11.5" font-weight="900" fill="${accent}">${suitSymbol}</text>
     </svg>`;
   }
 
@@ -43,7 +44,8 @@ function royalSvg(rank, red, suitSymbol) {
       <circle cx="21.6" cy="27" r="1" fill="${accent}"/>
       <circle cx="26.4" cy="27" r="1" fill="${accent}"/>
       <path d="M22.2 30.6C23.4 31.4 24.6 31.4 25.8 30.6" stroke="${robeLight}" stroke-width="1.2" stroke-linecap="round"/>
-      <text x="24" y="52.5" text-anchor="middle" font-size="8.5" fill="${goldBright}">${suitSymbol}</text>
+      <circle cx="24" cy="48.5" r="6.4" fill="#fffaf0" stroke="${gold}" stroke-width="1"/>
+      <text x="24" y="52.6" text-anchor="middle" font-size="11.5" font-weight="900" fill="${accent}">${suitSymbol}</text>
     </svg>`;
   }
 
@@ -60,7 +62,8 @@ function royalSvg(rank, red, suitSymbol) {
     <circle cx="21.5" cy="25.5" r="1" fill="${accent}"/>
     <circle cx="26.5" cy="25.5" r="1" fill="${accent}"/>
     <path d="M20.5 29.2C22.5 28.3 25.5 28.3 27.5 29.2" stroke="${hair}" stroke-width="1.4" stroke-linecap="round"/>
-    <text x="24" y="51.5" text-anchor="middle" font-size="8.5" fill="${goldBright}">${suitSymbol}</text>
+    <circle cx="24" cy="48.2" r="6.4" fill="#fffaf0" stroke="${gold}" stroke-width="1"/>
+    <text x="24" y="52.3" text-anchor="middle" font-size="11.5" font-weight="900" fill="${accent}">${suitSymbol}</text>
   </svg>`;
 }
 
