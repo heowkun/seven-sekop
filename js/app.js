@@ -633,6 +633,57 @@ function removeBot(playerId) {
   broadcastLobby();
 }
 
+function kickPlayer(playerId) {
+  if (app.role !== 'host' || app.hostState) return;
+  if (!playerId || playerId === app.hostId) return;
+  const target = app.hostPlayers.find((p) => p.id === playerId);
+  if (!target) return;
+  if (target.isBot) {
+    removeBot(playerId);
+    return;
+  }
+  const conn = app.hostConns.get(playerId);
+  if (conn) {
+    conn.__playerId = null;
+    sendTo(conn, { type: 'kicked', message: 'Kamu telah dikeluarkan dari kamar oleh host.' });
+    setTimeout(() => {
+      try {
+        conn.close();
+      } catch (e) {
+        void e;
+      }
+    }, 250);
+  }
+  app.hostConns.delete(playerId);
+  app.hostConnected.delete(playerId);
+  app.hostPlayers = app.hostPlayers.filter((p) => p.id !== playerId);
+  for (const [token, pid] of Array.from(app.hostTokens.entries())) {
+    if (pid === playerId) app.hostTokens.delete(token);
+  }
+  broadcastLobby();
+  toast(`${target.name} dikeluarkan dari kamar`);
+}
+
+function openKickConfirm(playerId) {
+  if (app.role !== 'host' || app.hostState) return;
+  const target = app.hostPlayers.find((p) => p.id === playerId && !p.isHost && !p.isBot);
+  if (!target) return;
+  openModal({
+    title: 'Kick Pemain?',
+    subtitle: `Keluarkan ${target.name} dari kamar ini?`,
+    narrow: true,
+    footerHtml: `
+      <button type="button" class="btn btn-ghost" data-modal-dismiss="1">Batal</button>
+      <button type="button" class="btn btn-danger" id="btn-confirm-kick">Kick</button>`,
+    onMount(root) {
+      root.querySelector('#btn-confirm-kick').addEventListener('click', () => {
+        closeModal();
+        kickPlayer(playerId);
+      });
+    },
+  });
+}
+
 function isBotId(playerId) {
   return !!(app.hostPlayers.find((p) => p.id === playerId && p.isBot) || (app.hostState && app.hostState.players.find((p) => p.id === playerId && p.isBot)));
 }
@@ -1213,6 +1264,25 @@ function onHostMessage(msg) {
     if (app.screen !== 'game') showScreen('game');
     else renderGame();
     maybeShowResults();
+  } else if (msg.type === 'kicked') {
+    const kickedCode = app.code;
+    if (kickedCode) {
+      try {
+        localStorage.removeItem('seven-sekop:token:' + kickedCode);
+      } catch (e) {
+        void e;
+      }
+    }
+    resetRoomState();
+    closeModal();
+    setCreateBusy(false);
+    try {
+      history.replaceState(null, '', location.pathname);
+    } catch (e) {
+      void e;
+    }
+    showScreen('home');
+    toast(msg.message || 'Kamu telah dikeluarkan dari kamar oleh host.', 'error');
   } else if (msg.type === 'error') {
     toast(msg.message || 'Terjadi kesalahan', 'error');
   }
@@ -1282,7 +1352,11 @@ function renderLobby() {
     if (!p.connected) status = 'Terputus';
     else if (p.isHost) status = 'Host kamar';
     else if (p.isBot) status = 'Bot otomatis';
-    const removeBtn = isHost && p.isBot ? `<button type="button" class="bot-remove" data-remove-bot="${p.id}">Hapus</button>` : '';
+    const actionBtn = isHost && p.isBot
+      ? `<button type="button" class="bot-remove" data-remove-bot="${p.id}">Hapus</button>`
+      : isHost && !p.isHost && !p.isBot
+        ? `<button type="button" class="bot-remove player-kick" data-kick-player="${p.id}">Kick</button>`
+        : '';
     container.insertAdjacentHTML(
       'beforeend',
       `<div class="lobby-player ${p.connected ? '' : 'offline'}">
@@ -1291,7 +1365,7 @@ function renderLobby() {
           <span class="lobby-player-name">${escapeHtml(p.name)}${tags.join('')}</span>
           <span class="lobby-player-role">${status}</span>
         </div>
-        ${removeBtn}
+        ${actionBtn}
       </div>`
     );
   });
@@ -1703,7 +1777,12 @@ function bindEvents() {
       return;
     }
     const removeBtn = event.target.closest('[data-remove-bot]');
-    if (removeBtn) removeBot(removeBtn.dataset.removeBot);
+    if (removeBtn) {
+      removeBot(removeBtn.dataset.removeBot);
+      return;
+    }
+    const kickBtn = event.target.closest('[data-kick-player]');
+    if (kickBtn) openKickConfirm(kickBtn.dataset.kickPlayer);
   });
   $('btn-lobby-leave').addEventListener('click', openLeaveConfirm);
   $('btn-leave').addEventListener('click', openLeaveConfirm);
