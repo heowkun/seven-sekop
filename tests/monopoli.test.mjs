@@ -53,15 +53,15 @@ test('beli properti, bangun level 1–3, dan sewa ke lawan', () => {
   assert.equal(state.players[0].cash, 1380);
   assert.equal(state.turn, 'p2');
 
-  // p2 mendarat di properti 1 -> bayar sewa dasar 24
+  // p2 mendarat di properti 1 -> bayar sewa dasar 16
   const tile = tileAt(1);
-  assert.equal(computeRent(state, tile, 'p1', 7), 24);
+  assert.equal(computeRent(state, tile, 'p1', 7), 16);
   state.turn = 'p1';
   state.players[0].pos = 1;
   state.turnPhase = 'upgrade';
   assert.equal(monopolyAction(state, 'p1', { type: 'upgrade' }).ok, true);
   assert.equal(state.properties[1].level, 1);
-  assert.equal(computeRent(state, tile, 'p1', 7), 60);
+  assert.equal(computeRent(state, tile, 'p1', 7), 48);
 
   const view = monopolyView(state, 'p1', { extra: { code: 'MONO' } });
   assert.equal(view.code, 'MONO');
@@ -72,7 +72,7 @@ test('beli properti, bangun level 1–3, dan sewa ke lawan', () => {
 test('jebakan kurungan, tebusan, dan reset match', () => {
   const state = createMonopolyMatch(makePlayers(2), { startCash: 1000 }, seeded(2));
   const p1 = state.players[0];
-  p1.pos = 6;
+  p1.pos = 10;
   p1.inJail = true;
   assert.equal(monopolyAction(state, 'p1', { type: 'payBail' }).ok, true);
   assert.equal(p1.inJail, false);
@@ -83,8 +83,11 @@ test('jebakan kurungan, tebusan, dan reset match', () => {
   assert.equal(state.players[0].cash, 1000);
   assert.equal(state.players[0].pos, 0);
   assert.equal(state.properties[1].ownerId, null);
-  assert.equal(MONO_BOARD_SIZE, 24);
+  assert.equal(MONO_BOARD_SIZE, 40);
   assert.equal(MONO_PASS_GO, 200);
+  assert.equal(tileAt(2).type, 'scroll');
+  assert.equal(tileAt(7).type, 'blessing');
+  assert.equal(tileAt(4).short, 'UPETI');
 });
 
 test('simulasi bot penuh 2–4 pemain tanpa aksi ilegal', () => {
