@@ -318,12 +318,6 @@ function centerHtml(view, me, myTurn, ctx) {
   }
 
   return `<div class="mono-center">
-    <div class="mono-center-deco" aria-hidden="true">
-      <span class="mono-anim mono-tree small"></span>
-      <img src="assets/monopoli/deco-bush.png" alt="" class="mono-deco-img">
-      <img src="assets/monopoli/deco-rock.png" alt="" class="mono-deco-img">
-    </div>
-    <div class="mono-center-title">ALAM &amp; DUNGEON</div>
     <div class="mono-dice-row" id="mono-dice-row">${diceFaceHtml(d1)}${diceFaceHtml(d2)}</div>
     <div class="mono-tile-focus">${turnPlayer ? `${ctx.escapeHtml(turnPlayer.name)} · <b>${ctx.escapeHtml(currentTile.name)}</b>` : ''}</div>
     ${cardHtml}
@@ -341,16 +335,14 @@ function sidebarPlayerHtml(player, idx, view, ctx) {
   if (player.bankrupt) tags.push('<span class="tag-elim">Bangkrut</span>');
   const av = ctx.avatarOf ? ctx.avatarOf(player) : ctx.initialOf(player.name);
   const dot = COLOR_HEX[player.color] || '#fff';
-  const keyTag = player.escapeCards ? ` · 🗝 ${player.escapeCards}` : '';
+  const keyTag = player.escapeCards ? ` · 🗝${player.escapeCards}` : '';
   return `<div class="mono-side-card ${isTurn ? 'turn' : ''} ${isMe ? 'me' : ''} ${player.bankrupt ? 'eliminated' : ''} ${player.connected === false ? 'offline' : ''}">
     <span class="mono-side-color" style="background:${dot}" aria-hidden="true"></span>
-    <span class="${ctx.avatarClass(idx)}" style="box-shadow:0 0 0 2px ${dot}">${ctx.escapeHtml(av)}</span>
+    <span class="${ctx.avatarClass(idx)} mono-side-av" style="box-shadow:0 0 0 1.5px ${dot}">${ctx.escapeHtml(av)}</span>
     <div class="mono-side-info">
       <span class="mono-side-name">${ctx.escapeHtml(player.name)}${tags.join('')}</span>
-      <span class="mono-side-stats">💰 ${player.cash} · Aset ${player.netWorth}${keyTag}</span>
-      <span class="mono-side-tile">${player.bankrupt ? 'Bangkrut' : ctx.escapeHtml(tileAt(player.pos).name)}</span>
+      <span class="mono-side-stats">💰 ${player.cash} · ${player.bankrupt ? 'Bangkrut' : ctx.escapeHtml(tileAt(player.pos).short)}${keyTag}</span>
     </div>
-    <div class="score-badge" title="Emas saat ini">${player.cash}</div>
   </div>`;
 }
 
