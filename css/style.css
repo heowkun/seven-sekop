@@ -6586,31 +6586,31 @@ input {
 
 .mono-scene {
   width: 100%;
-  max-width: min(760px, calc(100vh - 220px));
+  max-width: min(820px, calc(100vh - 205px));
   perspective: 1200px;
-  padding: 2px 0 10px;
+  padding: 2px 0 8px;
   margin: 0 auto;
 }
 
 .mono-board-25d {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  grid-template-rows: repeat(7, minmax(0, 1fr));
-  gap: 4px;
+  grid-template-columns: repeat(11, minmax(0, 1fr));
+  grid-template-rows: repeat(11, minmax(0, 1fr));
+  gap: 3px;
   aspect-ratio: 1 / 1;
   width: 100%;
-  padding: 10px;
-  border-radius: 18px;
+  padding: 8px;
+  border-radius: 16px;
   background:
     radial-gradient(circle at 50% 45%, rgba(44, 92, 62, 0.92), rgba(18, 42, 30, 0.98) 65%, rgba(16, 12, 18, 1) 100%);
   border: 3px solid #6e5232;
   box-shadow:
-    0 20px 42px rgba(0, 0, 0, 0.58),
-    0 8px 0 #3f2b19,
-    0 12px 0 #26190d,
+    0 18px 38px rgba(0, 0, 0, 0.58),
+    0 7px 0 #3f2b19,
+    0 11px 0 #26190d,
     inset 0 0 0 2px rgba(232, 197, 116, 0.28);
-  transform: rotateX(12deg);
-  transform-origin: center 56%;
+  transform: rotateX(10deg);
+  transform-origin: center 55%;
 }
 
 .mono-tile {
@@ -6671,9 +6671,10 @@ input {
 }
 
 .mono-tile-name {
-  margin-top: 4px;
-  font-size: clamp(7.5px, 1.05vw, 10.5px);
+  margin-top: 3px;
+  font-size: clamp(6.5px, 0.72vw, 8.2px);
   font-weight: 800;
+  letter-spacing: -0.02em;
   line-height: 1.05;
   color: #f6eedc;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
@@ -6798,19 +6799,53 @@ input {
 }
 
 .mono-pawn {
-  width: 34px;
-  height: 34px;
+  width: 48px;
+  height: 48px;
   background-repeat: no-repeat;
   background-size: 600% 800%;
   background-position: 0 0;
   image-rendering: pixelated;
-  filter: drop-shadow(0 3px 2px rgba(0, 0, 0, 0.72));
+  filter: drop-shadow(0 4px 3px rgba(0, 0, 0, 0.8));
   animation: mono-strip-6 0.8s steps(6) infinite;
+  position: relative;
+  z-index: 6;
 }
 
 .mono-pawn.is-turn {
-  filter: drop-shadow(0 0 6px #ffe182) drop-shadow(0 3px 2px rgba(0, 0, 0, 0.75));
-  transform: translateY(-4px) scale(1.12);
+  filter: drop-shadow(0 0 7px #ffe182) drop-shadow(0 4px 3px rgba(0, 0, 0, 0.82));
+  transform: translateY(-4px) scale(1.1);
+}
+
+.mono-pawn.mono-hop {
+  animation: mono-pawn-hop 0.16s cubic-bezier(0.25, 0.85, 0.35, 1), mono-strip-6 0.8s steps(6) infinite;
+}
+
+@keyframes mono-pawn-hop {
+  0% { transform: translateY(0) scale(1); }
+  45% { transform: translateY(-16px) scale(1.22); }
+  100% { transform: translateY(0) scale(1.04); }
+}
+
+.mono-tile.mono-step-flash {
+  animation: mono-tile-flash 0.26s ease-out;
+}
+
+@keyframes mono-tile-flash {
+  0% { box-shadow: 0 0 0 2px #ffe08a, inset 0 0 14px rgba(255, 224, 138, 0.6); }
+  100% { box-shadow: none; }
+}
+
+.mono-bld { width: 26px !important; bottom: 11px !important; z-index: 2; }
+.mono-bld.mono-tall { width: 24px !important; }
+.mono-bld.mono-castle { width: 32px !important; }
+.mono-mine { width: 30px !important; bottom: 11px !important; }
+.mono-go { width: 32px !important; bottom: 10px !important; }
+.mono-goblin { width: 24px !important; bottom: 10px !important; }
+
+.mono-glyph-lg {
+  font-size: 16px;
+  line-height: 1;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
 }
 
 .mono-pawn.is-blue { background-image: url('../assets/monopoli/pawn-blue.png'); }
@@ -6819,8 +6854,8 @@ input {
 .mono-pawn.is-purple { background-image: url('../assets/monopoli/pawn-purple.png'); }
 
 .mono-center {
-  grid-row: 2 / 7;
-  grid-column: 2 / 7;
+  grid-row: 2 / 11;
+  grid-column: 2 / 11;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -6890,13 +6925,16 @@ input {
 }
 
 .mono-die.rolling {
-  animation: mono-dice-spin 0.45s cubic-bezier(0.2, 0.9, 0.3, 1);
+  animation: ludo-dice-roll 0.52s cubic-bezier(0.22, 0.72, 0.28, 1);
 }
 
-@keyframes mono-dice-spin {
-  0% { transform: scale(1) rotate(0deg); }
-  45% { transform: scale(1.18) rotate(180deg) translateY(-10px); }
-  100% { transform: scale(1) rotate(360deg); }
+.mono-die.landed {
+  animation: mono-die-land 0.22s ease-out;
+}
+
+@keyframes mono-die-land {
+  0% { transform: scale(1.22); }
+  100% { transform: scale(1); }
 }
 
 .mono-tile-focus {
@@ -6905,19 +6943,30 @@ input {
 }
 
 .mono-card-banner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
   max-width: 92%;
-  padding: 6px 10px;
+  padding: 7px 12px;
   border-radius: 10px;
   font-size: 11.5px;
   font-weight: 600;
   color: #fff;
-  background: rgba(61, 118, 196, 0.28);
-  border: 1px solid rgba(130, 185, 255, 0.45);
+  background: rgba(54, 108, 192, 0.34);
+  border: 1px solid rgba(130, 185, 255, 0.55);
 }
 
-.mono-card-banner.quest {
-  background: rgba(168, 72, 92, 0.3);
-  border-color: rgba(255, 145, 165, 0.45);
+.mono-card-banner.blessing {
+  background: rgba(186, 134, 34, 0.34);
+  border-color: rgba(255, 214, 112, 0.65);
+}
+
+.mono-card-tag {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  opacity: 0.9;
 }
 
 .mono-actions {
@@ -6956,19 +7005,20 @@ input {
   }
 
   .mono-tile-name {
-    font-size: 6.5px;
-    margin-top: 3px;
+    font-size: 5px;
+    margin-top: 2px;
   }
 
   .mono-tile-price {
-    font-size: 6.5px;
+    font-size: 5px;
   }
 
-  .mono-bld, .mono-mine, .mono-go { width: 24px; bottom: 9px; }
-  .mono-bld.mono-castle { width: 28px; bottom: 9px; }
-  .mono-gold, .mono-goblin { width: 20px; bottom: 9px; }
-  .mono-demon, .mono-blood, .mono-tree { width: 28px; height: 28px; bottom: 6px; }
-  .mono-pawn { width: 20px; height: 20px; }
+  .mono-bld, .mono-mine, .mono-go { width: 16px !important; bottom: 5px !important; }
+  .mono-bld.mono-castle { width: 19px !important; bottom: 5px !important; }
+  .mono-gold, .mono-goblin { width: 14px !important; bottom: 5px !important; }
+  .mono-demon, .mono-blood, .mono-tree { width: 20px; height: 20px; bottom: 4px; }
+  .mono-glyph-lg { font-size: 11px; }
+  .mono-pawn { width: 28px; height: 28px; }
   .mono-center { padding: 6px; gap: 4px; }
   .mono-die { width: 32px; height: 32px; padding: 4px; }
   .mono-die i { width: 5px; height: 5px; }
