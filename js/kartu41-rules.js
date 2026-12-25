@@ -22,9 +22,26 @@ export function scoreBySuit(hand) {
   return sums;
 }
 
-export function score41(hand) {
+export function bestSuit41(hand) {
   const sums = scoreBySuit(hand);
-  return Math.max(0, ...SUITS.map((suit) => sums[suit]));
+  const total = SUITS.reduce((acc, suit) => acc + sums[suit], 0);
+  if (!hand || !hand.length) {
+    return { suit: SUITS[0], gross: 0, penalty: 0, net: 0 };
+  }
+  let best = null;
+  for (const suit of SUITS) {
+    const gross = sums[suit];
+    const penalty = total - gross;
+    const net = gross - penalty;
+    if (!best || net > best.net || (net === best.net && gross > best.gross)) {
+      best = { suit, gross, penalty, net };
+    }
+  }
+  return best;
+}
+
+export function score41(hand) {
+  return bestSuit41(hand).net;
 }
 
 function bumpSeq(state) {
@@ -101,6 +118,7 @@ export function kartu41View(state, playerId, meta = {}) {
     target: state.target,
     hand: [...hand],
     suitScores: scoreBySuit(hand),
+    bestSuit: bestSuit41(hand),
     myScore: score41(hand),
     drawnCard: state.drawn && state.lastDraw && state.lastDraw.playerId === playerId ? state.lastDraw.card : null,
     drawnFrom: state.drawn && state.lastDraw && state.lastDraw.playerId === playerId ? state.lastDraw.from || 'deck' : null,
@@ -247,14 +265,18 @@ function discardKartu41(state, playerId, card) {
 }
 
 function knockKartu41(state, playerId) {
+  if (state.drawn) {
+    return { ok: false, error: 'Tutup/PD hanya bisa sebelum mengambil kartu di giliranmu.' };
+  }
   const hand = state.hands[playerId];
   const score = score41(hand);
-  if (score !== CARD41_TARGET) {
-    return { ok: false, error: 'Knock hanya bisa saat skor tanganmu tepat 41.' };
-  }
+  const isFortyOne = score === CARD41_TARGET;
   bumpSeq(state);
-  pushLog(state, { type: 'knock', playerId, score });
-  const result = finishKartu41Round(state, { knocker: playerId, reason: 'knock' });
+  pushLog(state, { type: 'knock', playerId, score, fortyOne: isFortyOne });
+  const result = finishKartu41Round(state, {
+    knocker: playerId,
+    reason: isFortyOne ? 'knock' : 'pd',
+  });
   return { ...result, roundEnded: true };
 }
 
