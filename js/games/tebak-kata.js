@@ -83,7 +83,7 @@ export function renderSettings(container, { settings, isHost, onChange }) {
         <button type="button" data-duration="45">45 dtk</button>
         <button type="button" data-duration="60">60 dtk</button>
       </div>
-      <p class="hint">Huruf kata rahasia diacak — semua pemain berebut mengetik jawaban yang benar. Yang pertama benar mendapat 10 poin per huruf. Salah tebak = terkunci sampai putaran selesai. Pemain pertama mencapai target skor menang!</p>`;
+      <p class="hint">Huruf kata rahasia diacak — semua pemain berebut mengetik jawaban yang benar. Yang pertama benar mendapat 10 poin per huruf. Salah tebak = terkunci &amp; skor -10. Pemain pertama mencapai target skor menang!</p>`;
     const input = container.querySelector('#tk-target');
     input.addEventListener('input', () => {
       const value = Number(input.value);
@@ -412,7 +412,7 @@ export function openHistory(ctx) {
       if (entry.type === 'round') {
         return `Putaran ${entry.round} dimulai · ${entry.length} huruf · kategori ${ctx.escapeHtml(entry.clue)}`;
       }
-      if (entry.type === 'wrong') return `<b>${nameOf(entry.playerId)}</b> salah tebak — terkunci`;
+      if (entry.type === 'wrong') return `<b>${nameOf(entry.playerId)}</b> salah tebak (${-(entry.penalty || 10)} poin) — terkunci`;
       if (entry.type === 'roundEnd') {
         if (entry.reason === 'solved') {
           return `<b>${nameOf(entry.winnerId)}</b> menjawab benar! Jawaban: <b>${ctx.escapeHtml(entry.word)}</b> · +${entry.points} poin`;
@@ -441,7 +441,7 @@ export function openRules(ctx) {
       <li>Setiap putaran satu <strong>kata rahasia</strong> diambil dari kamus dan huruf-hurufnya <strong>diacak</strong>. Kategori kata menjadi petunjuk.</li>
       <li><strong>Semua pemain berebut</strong> mengetik jawaban di kolom bawah, lalu tekan <strong>Enter</strong> atau tombol <strong>Jawab</strong> (tidak peka huruf besar/kecil).</li>
       <li>Pemain <strong>pertama yang menjawab benar</strong> mendapat <strong>10 poin × jumlah huruf</strong> (contoh: kata 6 huruf = 60 poin) dan putaran langsung selesai.</li>
-      <li><strong>Salah tebak = terkunci</strong> sampai putaran selesai — tidak bisa menebak lagi di putaran itu, jadi pikir dulu sebelum menjawab!</li>
+      <li><strong>Salah tebak = terkunci &amp; skor -10</strong> sampai putaran selesai — tidak bisa menebak lagi di putaran itu, jadi pikir dulu sebelum menjawab!</li>
       <li>Jika <strong>waktu habis</strong> atau semua pemain salah tebak, putaran selesai tanpa poin dan jawaban dibuka.</li>
       <li>Pemain pertama yang mencapai <strong>target skor</strong> menjadi juara! Bot juga ikut berebut menjawab (kadang bisa meleset).</li>
     </ul>`,
@@ -481,7 +481,9 @@ export function openResults(ctx) {
       if (isChampion) tags.push('<span class="badge badge-win">Juara</span>');
       const deltaHtml = row.delta > 0
         ? `<span class="delta good">+${row.delta}</span>`
-        : '<span class="delta">0</span>';
+        : row.delta < 0
+          ? `<span class="delta bad">${row.delta}</span>`
+          : '<span class="delta">0</span>';
       return `<div class="result-row ${p.id === view.myId ? 'me' : ''} ${isChampion ? 'winner' : ''}">
         <div class="result-player">
           <span class="${ctx.avatarClass(players.findIndex((x) => x.id === p.id))}">${ctx.escapeHtml(ctx.initialOf(p.name))}</span>
