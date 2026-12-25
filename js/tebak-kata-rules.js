@@ -8,6 +8,9 @@ export const MAX_TARGET = 1000;
 export const DEFAULT_DURATION = 45;
 export const DURATIONS = [30, 45, 60];
 export const POINTS_PER_LETTER = 10;
+export const WRONG_PENALTY = 10;
+const RECENT_WORDS_KEY = 'tebak-kata:recent-words';
+const RECENT_WORDS_LIMIT = 350;
 export const BOT_FAIL_RATE = 0.15;
 export const BOT_BASE_MS = 3500;
 export const BOT_PER_LETTER_MS = 900;
@@ -59,11 +62,98 @@ export function scrambleWord(word, rng = Math.random) {
   return source.slice(1) + source[0];
 }
 
-function pickWord(usedWords, rng, exclude) {
-  let pool = WORDS.filter((entry) => !usedWords.includes(entry.word) && entry.word !== exclude);
+function secureRandom() {
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const buf = new Uint32Array(1);
+    crypto.getRandomValues(buf);
+    return buf[0] / 4294967296;
+  }
+  return Math.random();
+}
+
+function loadRecentWords() {
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const raw = localStorage.getItem(RECENT_WORDS_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list.filter((w) => typeof w === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentWord(word) {
+  try {
+    if (typeof localStorage === 'undefined' || !word) return;
+    const list = loadRecentWords().filter((w) => w !== word);
+    list.push(word);
+    if (list.length > RECENT_WORDS_LIMIT) list.splice(0, list.length - RECENT_WORDS_LIMIT);
+    localStorage.setItem(RECENT_WORDS_KEY, JSON.stringify(list));
+  } catch {
+    // Abaikan jika penyimpanan browser tidak tersedia.
+  }
+}
+
+function shuffledWords(list, rand) {
+  const arr = list.slice();
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    const j = Math.max(0, Math.min(i, Math.floor(rand() * (i + 1))));
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+  return arr;
+}
+
+function pickWord(usedWords, rng, exclude, lastClue = null, wordBag = null, persistRecent = false) {
+  const rand = rng === Math.random ? secureRandom : rng;
+  const usedSet = new Set(usedWords);
+  if (persistRecent) {
+    for (const w of loadRecentWords()) usedSet.add(w);
+  }
+  if (Array.isArray(wordBag)) {
+    // Isi ulang kantong kata dengan urutan acak baru saat habis.
+    if (!wordBag.length) {
+      let fresh = WORDS.filter((entry) => !usedSet.has(entry.word) && entry.word !== exclude);
+      if (!fresh.length) {
+        fresh = WORDS.filter((entry) => entry.word !== exclude);
+      }
+      wordBag.push(...shuffledWords(fresh, rand).map((entry) => entry.word));
+    }
+    // Prioritaskan kata dengan kategori berbeda dari putaran sebelumnya agar lebih variatif.
+    let idx = wordBag.findIndex((word) => {
+      if (word === exclude || usedSet.has(word)) return false;
+      const entry = WORDS.find((e) => e.word === word);
+      return entry && (!lastClue || entry.clue !== lastClue);
+    });
+    if (idx < 0) {
+      idx = wordBag.findIndex((word) => word !== exclude && !usedSet.has(word));
+    }
+    if (idx < 0) {
+      idx = wordBag.findIndex((word) => word !== exclude);
+    }
+    if (idx >= 0) {
+      const [chosenWord] = wordBag.splice(idx, 1);
+      const entry = WORDS.find((e) => e.word === chosenWord);
+      if (entry) {
+        if (persistRecent) saveRecentWord(entry.word);
+        return entry;
+      }
+    }
+  }
+  let pool = WORDS.filter((entry) => !usedSet.has(entry.word) && entry.word !== exclude);
+  if (lastClue) {
+    const varied = pool.filter((entry) => entry.clue !== lastClue);
+    if (varied.length) pool = varied;
+  }
+  if (!pool.length) {
+    pool = WORDS.filter((entry) => entry.word !== exclude && (!lastClue || entry.clue !== lastClue));
+  }
   if (!pool.length) pool = WORDS.filter((entry) => entry.word !== exclude);
-  const index = Math.max(0, Math.min(pool.length - 1, Math.floor(rng() * pool.length)));
-  return pool[index];
+  const index = Math.max(0, Math.min(pool.length - 1, Math.floor(rand() * pool.length)));
+  const chosen = pool[index];
+  if (persistRecent && chosen) saveRecentWord(chosen.word);
+  return chosen;
 }
 
 function buildBotPlans(players, word, now, deadline, rng) {
@@ -89,7 +179,10 @@ function pushLog(state, entry) {
 
 function dealRound(state, rng, now, previousWord) {
   if (state.usedWords.length >= WORDS.length - 1) state.usedWords = [];
-  const pick = pickWord(state.usedWords, rng, previousWord);
+  if (!Array.isArray(state.wordBag)) state.wordBag = [];
+  const lastClue = state.clue || null;
+  const persistRecent = rng === Math.random;
+  const pick = pickWord(state.usedWords, rng, previousWord, lastClue, state.wordBag, persistRecent);
   state.word = pick.word;
   state.clue = pick.clue;
   state.scrambled = scrambleWord(pick.word, rng);
@@ -138,6 +231,7 @@ export function createTebakKataMatch(players, settings = {}, rng = Math.random, 
     roundStatus: {},
     botPlans: {},
     usedWords: [],
+    wordBag: [],
     lastRound: null,
     log: [],
     moveSeq: 0,
@@ -214,11 +308,13 @@ export function submitGuess(state, playerId, rawText, now = Date.now()) {
     finishRound(state, 'solved', now);
     return { ok: true, correct: true, playerId, points };
   }
+  player.score -= WRONG_PENALTY;
+  player.roundScore -= WRONG_PENALTY;
   state.roundStatus[playerId] = 'wrong';
-  pushLog(state, { type: 'wrong', playerId });
+  pushLog(state, { type: 'wrong', playerId, penalty: WRONG_PENALTY });
   const allWrong = state.players.every((p) => state.roundStatus[p.id] === 'wrong');
   if (allWrong) finishRound(state, 'locked', now);
-  return { ok: true, correct: false, locked: true, allWrong };
+  return { ok: true, correct: false, locked: true, penalty: WRONG_PENALTY, allWrong };
 }
 
 export function timeoutRound(state, now = Date.now()) {
@@ -242,7 +338,7 @@ export function resetTebakKataMatch(state, rng = Math.random, now = Date.now()) 
   state.solvedBy = null;
   state.roundStatus = {};
   state.botPlans = {};
-  state.usedWords = [];
+  if (state.usedWords.length > WORDS.length - 50) state.usedWords = [];
   state.lastRound = null;
   state.log = [];
   for (const p of state.players) {
