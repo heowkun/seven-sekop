@@ -153,6 +153,13 @@ export function finishKartu41Round(state, { knocker = null, reason = 'stockOut' 
     totals[player.id] = player.score + scores[player.id];
   }
   const maxScore = Math.max(...Object.values(scores));
+  let pdFailed = false;
+  if (reason === 'pd' && knocker && scores[knocker] < maxScore) {
+    // Berani Tutup (PD) tapi ternyata bukan paling tinggi -> minus sesuai angka kartu.
+    pdFailed = true;
+    scores[knocker] = -Math.abs(scores[knocker]);
+    totals[knocker] = before[knocker] + scores[knocker];
+  }
   let winners;
   if (knocker && scores[knocker] === CARD41_TARGET) {
     winners = [knocker];
@@ -187,6 +194,7 @@ export function finishKartu41Round(state, { knocker = null, reason = 'stockOut' 
     winners,
     knocker,
     reason,
+    pdFailed,
     championId,
     championTotal,
   };
@@ -197,6 +205,7 @@ export function finishKartu41Round(state, { knocker = null, reason = 'stockOut' 
     winners,
     knocker,
     reason,
+    pdFailed,
     championId,
   });
   return { ok: true, scores, winners, championId, championTotal };
