@@ -3707,36 +3707,41 @@ input {
   flex-direction: column;
   align-items: center;
   line-height: 0.92;
+  padding: 1px 2.5px;
+  border-radius: 4px;
+  background: rgba(255, 252, 244, 0.94);
   pointer-events: none;
 }
 
 .card.royal .c-tl {
-  top: 3px;
-  left: 4px;
+  top: 2px;
+  left: 3px;
 }
 
 .card.royal .c-br {
-  right: 4px;
-  bottom: 3px;
+  right: 3px;
+  bottom: 2px;
   transform: rotate(180deg);
 }
 
 .card.royal .c-corner .c-rank {
-  font-size: 0.5em;
+  font-size: 0.52em;
   font-weight: 900;
-  line-height: 1;
+  line-height: 0.95;
 }
 
 .card.royal .c-corner .c-suit-sm {
-  font-size: 0.38em;
-  line-height: 1;
+  font-size: 0.62em;
+  font-weight: 900;
+  line-height: 0.92;
+  margin-top: 1px;
 }
 
 .card.royal .c-royal-center {
   position: relative;
   z-index: 1;
-  width: 72%;
-  height: 76%;
+  width: 68%;
+  height: 72%;
   display: grid;
   place-items: center;
   pointer-events: none;
@@ -3755,9 +3760,9 @@ input {
 .card.mini.royal .c-tl {
   top: 2px;
   left: 2px;
-  padding: 1px 2px;
+  padding: 1px 2.5px;
   border-radius: 3px;
-  background: rgba(255, 252, 242, 0.92);
+  background: rgba(255, 252, 244, 0.96);
 }
 
 .card.mini.royal .c-corner .c-rank {
@@ -3765,7 +3770,8 @@ input {
 }
 
 .card.mini.royal .c-corner .c-suit-sm {
-  font-size: calc(var(--mini-w) * 0.28);
+  font-size: calc(var(--mini-w) * 0.44);
+  font-weight: 900;
 }
 
 .c-royal-mini-art {
