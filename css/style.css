@@ -6594,12 +6594,11 @@ input {
 }
 
 .mono-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 272px;
-  gap: 14px;
+  position: relative;
+  display: flex;
   align-items: center;
+  justify-content: center;
   width: 100%;
-  max-width: 1340px;
   height: 100%;
   margin: 0 auto;
 }
@@ -6612,23 +6611,23 @@ input {
   display: flex;
   align-items: center;
   justify-content: center;
-  perspective: 1400px;
+  perspective: 1350px;
   padding: 0;
   margin: 0 auto;
   overflow: visible;
 }
 
-/* Gaya papan diamond ala LINE Let's Get Rich */
+/* Gaya papan diamond ala LINE Let's Get Rich — besar & penuh layar */
 .mono-board-25d {
   display: grid;
   grid-template-columns: repeat(11, minmax(0, 1fr));
   grid-template-rows: repeat(11, minmax(0, 1fr));
   gap: 3px;
   aspect-ratio: 1 / 1;
-  width: min(100%, 720px, calc(100vh - 88px));
-  max-width: 720px;
-  padding: 9px;
-  margin-top: -10px;
+  width: min(82vw, 770px, calc(100vh - 68px));
+  max-width: 770px;
+  padding: 10px;
+  margin-top: -58px;
   border-radius: 18px;
   background:
     radial-gradient(circle at 50% 45%, rgba(44, 92, 62, 0.94), rgba(18, 42, 30, 0.98) 65%, rgba(16, 12, 18, 1) 100%);
@@ -6638,44 +6637,49 @@ input {
     -4px 9px 0 #46301b,
     -7px 14px 0 #26190d,
     inset 0 0 0 2px rgba(232, 197, 116, 0.34);
-  transform: rotateX(38deg) rotateZ(-45deg) scale(0.8);
+  transform: rotateX(45deg) rotateZ(-45deg) scale(0.9);
   transform-origin: center center;
   transform-style: preserve-3d;
 }
 
-/* Sidebar kanan pemain */
+/* Sidebar kanan pemain — ringkas agar peta lebih besar */
 .mono-sidebar {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  width: 196px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px;
-  border-radius: 16px;
-  background: linear-gradient(180deg, rgba(16, 36, 28, 0.95), rgba(10, 22, 18, 0.98));
-  border: 1px solid rgba(232, 197, 116, 0.28);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.46);
-  max-height: calc(100vh - 96px);
+  gap: 6px;
+  padding: 8px 9px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(14, 32, 24, 0.88), rgba(9, 20, 16, 0.92));
+  border: 1px solid rgba(232, 197, 116, 0.24);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(4px);
+  max-height: calc(100vh - 90px);
   overflow-y: auto;
-  z-index: 8;
+  z-index: 25;
 }
 
 .mono-side-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid rgba(232, 197, 116, 0.16);
+  gap: 6px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid rgba(232, 197, 116, 0.14);
 }
 
 .mono-side-title {
-  font-size: 11px;
+  font-size: 9.5px;
   font-weight: 800;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
   color: var(--gold);
 }
 
 .mono-side-turn {
-  font-size: 11.5px;
+  font-size: 10px;
   font-weight: 700;
   color: #f6e7bd;
 }
@@ -6683,30 +6687,37 @@ input {
 .mono-side-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 5px;
 }
 
 .mono-side-card {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 8px 9px 8px 11px;
-  border-radius: 12px;
+  gap: 7px;
+  padding: 5px 6px 5px 8px;
+  border-radius: 9px;
   background: rgba(255, 255, 255, 0.035);
   border: 1px solid rgba(255, 255, 255, 0.08);
   overflow: hidden;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.mono-side-av {
+  width: 24px !important;
+  height: 24px !important;
+  min-width: 24px !important;
+  font-size: 13px !important;
 }
 
 .mono-side-card.turn {
   border-color: rgba(246, 200, 92, 0.85);
-  background: rgba(246, 200, 92, 0.08);
-  box-shadow: 0 0 0 2px rgba(246, 200, 92, 0.18), 0 8px 20px rgba(0, 0, 0, 0.35);
+  background: rgba(246, 200, 92, 0.1);
+  box-shadow: 0 0 0 1px rgba(246, 200, 92, 0.2);
 }
 
 .mono-side-card.me {
-  background: rgba(84, 196, 134, 0.07);
+  background: rgba(84, 196, 134, 0.08);
 }
 
 .mono-side-card.eliminated {
@@ -6723,7 +6734,7 @@ input {
   left: 0;
   top: 0;
   bottom: 0;
-  width: 4px;
+  width: 3px;
 }
 
 .mono-side-info {
@@ -6738,22 +6749,23 @@ input {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px;
-  font-size: 12.5px;
+  gap: 3px;
+  font-size: 11px;
   font-weight: 700;
+  line-height: 1.15;
   color: #f6eedc;
 }
 
-.mono-side-stats {
-  font-size: 11px;
-  color: rgba(242, 232, 204, 0.78);
-  white-space: nowrap;
+.mono-side-name .tag-you,
+.mono-side-name .tag-bot,
+.mono-side-name .tag-elim {
+  font-size: 8.5px;
+  padding: 1px 4px;
 }
 
-.mono-side-tile {
-  font-size: 10.5px;
-  color: var(--gold);
-  opacity: 0.86;
+.mono-side-stats {
+  font-size: 9.8px;
+  color: rgba(242, 232, 204, 0.82);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -6977,7 +6989,7 @@ input {
   flex-direction: column;
   align-items: center;
   justify-content: flex-end;
-  transform: translateZ(20px) rotateZ(45deg) rotateX(-38deg);
+  transform: translateZ(24px) rotateZ(45deg) rotateX(-45deg);
   transform-origin: center bottom;
   transform-style: preserve-3d;
   z-index: 14;
@@ -7019,8 +7031,8 @@ input {
 }
 
 .mono-pawn {
-  width: 40px;
-  height: 40px;
+  width: 48px;
+  height: 48px;
   background-repeat: no-repeat;
   background-size: 600% 800%;
   background-position: 0 0;
@@ -7041,9 +7053,9 @@ input {
 }
 
 @keyframes mono-pawn-hop {
-  0% { transform: translateZ(20px) rotateZ(45deg) rotateX(-38deg) translateY(0) scale(1); }
-  45% { transform: translateZ(20px) rotateZ(45deg) rotateX(-38deg) translateY(-18px) scale(1.22); }
-  100% { transform: translateZ(20px) rotateZ(45deg) rotateX(-38deg) translateY(0) scale(1.04); }
+  0% { transform: translateZ(24px) rotateZ(45deg) rotateX(-45deg) translateY(0) scale(1); }
+  45% { transform: translateZ(24px) rotateZ(45deg) rotateX(-45deg) translateY(-18px) scale(1.22); }
+  100% { transform: translateZ(24px) rotateZ(45deg) rotateX(-45deg) translateY(0) scale(1.04); }
 }
 
 .mono-tile.mono-step-flash {
@@ -7070,15 +7082,15 @@ input {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 16px 20px;
+  padding: 6px 10px;
   max-width: 340px;
-  border-radius: 18px;
-  background: radial-gradient(circle at 50% 35%, rgba(22, 56, 40, 0.88), rgba(10, 26, 20, 0.78) 78%);
-  border: 1.5px solid rgba(232, 197, 116, 0.35);
+  border-radius: 0;
+  background: transparent;
+  border: none;
   text-align: center;
   min-width: 0;
-  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.52);
-  backdrop-filter: blur(4px);
+  box-shadow: none;
+  backdrop-filter: none;
   z-index: 20;
 }
 
