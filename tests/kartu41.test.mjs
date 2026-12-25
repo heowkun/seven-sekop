@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   CARD41_TARGET,
   points41,
+  bestSuit41,
   score41,
   scoreBySuit,
   createKartu41Match,
@@ -57,10 +58,14 @@ test('nilai kartu: As 11, J/Q/K 10, angka sesuai nilai; skor satu kembang tertin
   assert.equal(score41([]), 0);
   assert.equal(score41(['SK', 'SQ', 'SJ']), 30);
   assert.equal(score41(['SK', 'SQ', 'SJ', 'SA']), 41);
-  assert.equal(score41(['SK', 'SQ', 'SJ', 'SA', 'C2']), 41);
-  assert.equal(score41(['S2', 'S3', 'H4', 'H5']), 9);
-  assert.equal(score41(['H2', 'H3', 'D10', 'D9', 'CA']), 19);
+  // Kembang berbeda mengurangi kembang utama.
+  assert.equal(score41(['SK', 'SQ', 'SJ', 'SA', 'C2']), 39);
+  assert.equal(score41(['S2', 'S3', 'H4', 'H5']), 4);
+  assert.equal(score41(['H2', 'H3', 'D10', 'D9', 'CA']), 3);
+  assert.equal(score41(['S10', 'H10', 'D10', 'C10']), -20);
   assert.deepEqual(scoreBySuit(['S2', 'S3', 'H4', 'H5']), { S: 5, H: 9, D: 0, C: 0 });
+  assert.deepEqual(bestSuit41(['SK', 'SQ', 'H2', 'H3']), { suit: 'S', gross: 20, penalty: 5, net: 15 });
+  assert.deepEqual(bestSuit41(['SK', 'SQ', 'SJ', 'SA']), { suit: 'S', gross: 41, penalty: 0, net: 41 });
 });
 
 test('pembagian awal: 4 kartu per pemain, 1 buangan, sisa deck sesuai jumlah pemain', () => {
@@ -91,7 +96,6 @@ test('alur giliran: ambil lalu buang, giliran berpindah, aksi ilegal ditolak', (
 
   assert.equal(kartu41Action(state, 'p2', { type: 'draw' }).ok, false);
   assert.equal(kartu41Action(state, 'p1', { type: 'discard', card: 'S2' }).ok, false);
-  assert.equal(kartu41Action(state, 'p1', { type: 'knock' }).ok, false);
   assert.equal(kartu41Action(state, 'p1', { type: 'nope' }).ok, false);
   assert.equal(kartu41Action(state, 'p1', null).ok, false);
 
@@ -103,6 +107,7 @@ test('alur giliran: ambil lalu buang, giliran berpindah, aksi ilegal ditolak', (
   const drawn = state.hands.p1[4];
   assert.equal(drawn, 'D3');
   assert.equal(kartu41Action(state, 'p1', { type: 'draw' }).ok, false);
+  assert.equal(kartu41Action(state, 'p1', { type: 'knock' }).ok, false);
   assert.equal(kartu41Action(state, 'p1', { type: 'discard', card: 'XX' }).ok, false);
 
   const view = kartu41View(state, 'p1');
@@ -235,7 +240,7 @@ test('ambil buangan saat tumpukan kartu habis tidak mengakhiri putaran sebelum m
   assert.equal(res.roundEnded, true);
   assert.equal(state.phase, 'roundEnd');
   assert.equal(state.lastRound.reason, 'stockOut');
-  assert.equal(state.lastRound.scores.p1, 9);
+  assert.equal(state.lastRound.scores.p1, 4);
 });
 
 test('membuang kartu hingga skor 41 langsung memenangkan putaran', () => {
@@ -260,11 +265,38 @@ test('membuang kartu hingga skor 41 langsung memenangkan putaran', () => {
   assert.equal(state.log.some((e) => e.type === 'discard' && e.fortyOne === true), true);
 });
 
-test('knock hanya boleh saat skor tepat 41 dan mengakhiri putaran', () => {
-  const under = makeState();
-  assert.equal(kartu41Action(under, 'p1', { type: 'knock' }).ok, false);
-  assert.equal(under.phase, 'playing');
+test('knock 41 maupun Tutup (PD) sebelum ambil kartu mengakhiri putaran', () => {
+  // Tutup (PD) di bawah 41 tetap sah sebelum ambil kartu, pemenang ditentukan skor net tertinggi.
+  const pdState = makeState({
+    hands: {
+      p1: ['SK', 'SQ', 'SJ', 'H2'], // 30 - 2 = 28
+      p2: ['C2', 'C3', 'C4', 'C5'], // 14
+      p3: ['D2', 'D3', 'D4', 'D5'], // 14
+    },
+  });
+  assert.equal(kartu41Action(pdState, 'p2', { type: 'knock' }).ok, false);
+  const pdRes = kartu41Action(pdState, 'p1', { type: 'knock' });
+  assert.equal(pdRes.ok, true);
+  assert.equal(pdRes.roundEnded, true);
+  assert.equal(pdState.phase, 'roundEnd');
+  assert.equal(pdState.lastRound.reason, 'pd');
+  assert.equal(pdState.lastRound.knocker, 'p1');
+  assert.deepEqual(pdState.lastRound.winners, ['p1']);
+  assert.equal(pdState.lastRound.scores.p1, 28);
 
+  // Jika PD tapi ternyata lawan lebih tinggi, lawan yang menang.
+  const pdLose = makeState({
+    hands: {
+      p1: ['SK', 'H2', 'H3', 'H4'], // 10 - 9 = 1
+      p2: ['CA', 'CK', 'CQ', 'CJ'], // 41
+      p3: ['D2', 'D3', 'D4', 'D5'], // 14
+    },
+  });
+  assert.equal(kartu41Action(pdLose, 'p1', { type: 'knock' }).ok, true);
+  assert.equal(pdLose.lastRound.reason, 'pd');
+  assert.deepEqual(pdLose.lastRound.winners, ['p2']);
+
+  // Knock tepat 41 tetap pakai reason 'knock'.
   const state = makeState({
     hands: {
       p1: ['HK', 'HQ', 'HJ', 'HA'],
@@ -299,9 +331,9 @@ test('tumpukan habis mengakhiri putaran dan skor tertinggi menang', () => {
   assert.equal(state.phase, 'roundEnd');
   assert.equal(state.lastRound.reason, 'stockOut');
   assert.equal(state.lastRound.scores.p1, 14);
-  assert.equal(state.lastRound.scores.p2, 9);
-  assert.equal(state.lastRound.scores.p3, 17);
-  assert.deepEqual(state.lastRound.winners, ['p3']);
+  assert.equal(state.lastRound.scores.p2, 4);
+  assert.equal(state.lastRound.scores.p3, 4);
+  assert.deepEqual(state.lastRound.winners, ['p1']);
 
   const emptyDeck = makeState({ deck: [], hands: { p1: ['S2', 'S3', 'H4', 'H5'], p2: ['C2', 'C3', 'D4', 'D5'], p3: ['S6', 'S7', 'H8', 'H9'] } });
   const res = kartu41Action(emptyDeck, 'p1', { type: 'draw' });
@@ -328,13 +360,14 @@ test('akhir putaran menambah skor semua pemain; target terlampaui → gameEnd de
   const res = finishKartu41Round(state, { reason: 'stockOut' });
   assert.equal(res.ok, true);
   assert.equal(state.phase, 'gameEnd');
-  assert.deepEqual(state.lastRound.scores, { p1: 20, p2: 21, p3: 9 });
-  assert.deepEqual(state.lastRound.totals, { p1: 105, p2: 111, p3: 19 });
+  // p1: 20 - 5 = 15, p2: 21 - 5 = 16, p3: 9 - 5 = 4
+  assert.deepEqual(state.lastRound.scores, { p1: 15, p2: 16, p3: 4 });
+  assert.deepEqual(state.lastRound.totals, { p1: 100, p2: 106, p3: 14 });
   assert.deepEqual(state.lastRound.winners, ['p2']);
   assert.equal(state.lastRound.championId, 'p2');
-  assert.equal(state.lastRound.championTotal, 111);
-  assert.equal(state.players.find((p) => p.id === 'p1').score, 105);
-  assert.equal(state.players.find((p) => p.id === 'p2').score, 111);
+  assert.equal(state.lastRound.championTotal, 106);
+  assert.equal(state.players.find((p) => p.id === 'p1').score, 100);
+  assert.equal(state.players.find((p) => p.id === 'p2').score, 106);
 
   const mid = makeState({
     target: 100,
@@ -348,26 +381,26 @@ test('akhir putaran menambah skor semua pemain; target terlampaui → gameEnd de
   assert.equal(mid.phase, 'roundEnd');
   assert.equal(mid.lastRound.championId, null);
   assert.deepEqual(mid.lastRound.winners, ['p2']);
-  assert.equal(mid.players.find((p) => p.id === 'p2').score, 21);
+  assert.equal(mid.players.find((p) => p.id === 'p2').score, 16);
 });
 
 test('putaran berikutnya: pemenang memulai, kartu dibagi ulang; reset menghapus skor', () => {
   const state = makeState();
   finishKartu41Round(state, { reason: 'stockOut' });
   assert.equal(state.phase, 'roundEnd');
-  assert.deepEqual(state.lastRound.winners, ['p3']);
+  assert.deepEqual(state.lastRound.winners, ['p1', 'p2', 'p3']);
 
   const next = nextKartu41Round(state, seeded(9));
   assert.equal(next.ok, true);
   assert.equal(state.round, 2);
   assert.equal(state.phase, 'playing');
   assert.equal(state.lastRound, null);
-  assert.equal(state.turn, 'p3');
+  assert.equal(state.turn, 'p1');
   assert.equal(state.drawn, false);
   for (const p of state.players) {
     assert.equal(state.hands[p.id].length, 4);
   }
-  assert.equal(state.players.find((p) => p.id === 'p2').score, 9);
+  assert.equal(state.players.find((p) => p.id === 'p2').score, 4);
   assert.equal(state.deck.length, 52 - 12 - 1);
   assert.equal(nextKartu41Round(state).ok, false);
 
@@ -395,7 +428,8 @@ test('view pemain menyembunyikan tangan lawan dan menampilkan skor kembang', () 
   assert.equal(view.gameId, 'kartu41');
   assert.deepEqual(view.hand, ['S2', 'S3', 'H4', 'H5']);
   assert.deepEqual(view.suitScores, { S: 5, H: 9, D: 0, C: 0 });
-  assert.equal(view.myScore, 9);
+  assert.deepEqual(view.bestSuit, { suit: 'H', gross: 9, penalty: 5, net: 4 });
+  assert.equal(view.myScore, 4);
   assert.equal(view.top, 'C10');
   assert.equal(view.deckCount, 8);
   assert.equal(view.target, 100);
@@ -428,7 +462,8 @@ test('bot: knock saat 41, ambil saat belum, buang kartu yang memaksimalkan skor'
     hands: { p1: ['SK', 'SQ', 'C3', 'D4', 'H2'], p2: ['C2', 'C3', 'D4', 'D5'], p3: ['S6', 'S7', 'H8', 'H9'] },
     drawn: true,
   });
-  assert.deepEqual(chooseKartu41BotAction(mixed, 'p1'), { type: 'discard', card: 'H2' });
+  // Buang D4 mengurangi penalti kembang berbeda paling besar (20 - 5 = 15).
+  assert.deepEqual(chooseKartu41BotAction(mixed, 'p1'), { type: 'discard', card: 'D4' });
 });
 
 test('bot: ambil buangan bila meningkatkan skor, selain itu ambil dari tumpukan', () => {
