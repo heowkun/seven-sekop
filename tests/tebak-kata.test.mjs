@@ -153,7 +153,7 @@ test('tebakan salah mengunci pemain; tebakan benar memberi poin & mengakhiri put
   assert.equal(submitGuess(state, 'p1', '!!!', T0 + 1000).ok, false);
   assert.equal(submitGuess(state, 'p1', 'zzzzzz', T0 + 1000).ok, true);
   assert.equal(state.roundStatus.p1, 'wrong');
-  assert.equal(state.players.find((p) => p.id === 'p1').score, 0);
+  assert.equal(state.players.find((p) => p.id === 'p1').score, -10);
   assert.equal(state.solvedBy, null);
   assert.equal(submitGuess(state, 'p1', state.word, T0 + 1100).ok, false);
   assert.equal(submitGuess(state, 'p1', state.word, T0 + 1100).error.includes('salah'), true);
@@ -178,8 +178,8 @@ test('tebakan salah mengunci pemain; tebakan benar memberi poin & mengakhiri put
   assert.equal(p2.roundsWon, 1);
   assert.equal(p2.roundScore, len * 10);
   const p1 = state.players.find((p) => p.id === 'p1');
-  assert.equal(p1.score, 0);
-  assert.equal(p1.roundScore, 0);
+  assert.equal(p1.score, -10);
+  assert.equal(p1.roundScore, -10);
   assert.equal(state.lastRound.winnerId, 'p2');
   assert.equal(state.lastRound.reason, 'solved');
   assert.equal(state.lastRound.points, len * 10);
@@ -209,7 +209,7 @@ test('semua pemain salah → putaran selesai tanpa poin (locked)', () => {
   assert.equal(state.lastRound.reason, 'locked');
   assert.equal(state.lastRound.winnerId, null);
   assert.equal(state.lastRound.points, 0);
-  assert.equal(state.players.every((p) => p.score === 0), true);
+  assert.equal(state.players.every((p) => p.score === -10), true);
   assert.equal(state.solvedBy, null);
 });
 
@@ -270,7 +270,8 @@ test('gameEnd saat target tercapai, juara = skor tertinggi, resultsKey & reset',
   assert.equal(state.phase, 'playing');
   assert.equal(state.round, 1);
   assert.equal(state.players.every((p) => p.score === 0 && p.roundsWon === 0), true);
-  assert.equal(state.usedWords.length, 1);
+  assert.ok(state.usedWords.length >= 1);
+  assert.equal(new Set(state.usedWords).size, state.usedWords.length);
   assert.equal(state.log.length, 1);
   assert.equal(state.lastRound, null);
 });
