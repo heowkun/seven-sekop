@@ -226,18 +226,23 @@ function opponentHtml(player, seatIndex, isTurn, view, ctx) {
 }
 
 function suitPanelHtml(view) {
+  const bestSuit = view.bestSuit || null;
   const rows = SUITS.map((suit) => {
     const value = view.suitScores ? view.suitScores[suit] || 0 : 0;
-    const best = value > 0 && value === view.myScore;
+    const isBest = bestSuit ? bestSuit.suit === suit && bestSuit.gross > 0 : value > 0 && value === view.myScore;
     const red = suit === 'H' || suit === 'D';
-    return `<div class="k41-suit-row ${best ? 'best' : ''}">
+    return `<div class="k41-suit-row ${isBest ? 'best' : ''}">
       <span class="k41-suit-name"><span class="sym ${red ? 'red' : ''}">${SUIT_SYMBOLS[suit]}</span> ${SUIT_NAMES[suit]}</span>
       <b>${value}</b>
     </div>`;
   }).join('');
+  const netNote = bestSuit && bestSuit.penalty > 0
+    ? `<div class="k41-suit-net">Utama ${SUIT_SYMBOLS[bestSuit.suit]} ${bestSuit.gross} − ${bestSuit.penalty} = <b>${bestSuit.net}</b></div>`
+    : '';
   return `<div class="k41-suit-panel">
-    <div class="k41-suit-title">Kembang Terbaikmu · ${view.myScore}/41</div>
+    <div class="k41-suit-title">Skor Tangan · ${view.myScore}/41</div>
     ${rows}
+    ${netNote}
   </div>`;
 }
 
@@ -269,8 +274,12 @@ function renderStage(view, ctx, { newDiscardCard = null, slam = false, impact = 
       actions.push(`<button type="button" class="btn btn-ghost k41-take-btn" id="k41-take-discard" aria-label="Ambil kartu teratas buangan: ${cardText(top)}">Ambil Buangan ${cardInline(top)}</button>`);
     }
   }
-  if (myTurn && view.phase === 'playing' && view.myScore === CARD41_TARGET) {
-    actions.push('<button type="button" class="btn k41-knock-btn" id="k41-knock">Knock 41!</button>');
+  if (myTurn && view.phase === 'playing' && !view.drawn) {
+    if (view.myScore === CARD41_TARGET) {
+      actions.push('<button type="button" class="btn k41-knock-btn" id="k41-knock">Knock 41!</button>');
+    } else {
+      actions.push(`<button type="button" class="btn k41-knock-btn k41-pd-btn" id="k41-knock">Tutup (PD) · ${view.myScore}</button>`);
+    }
   }
   if (myTurn && view.phase === 'playing' && view.drawn) {
     actions.push('<span class="k41-tip">Pilih 1 kartu di tanganmu untuk dibuang ke meja</span>');
@@ -436,7 +445,7 @@ export function render(ctx) {
   const knockBtn = tableEl.querySelector('#k41-knock');
   if (knockBtn) {
     knockBtn.addEventListener('click', () => {
-      if (!myTurn || view.myScore !== CARD41_TARGET) return;
+      if (!myTurn || view.drawn || view.phase !== 'playing') return;
       unlockAudio();
       ctx.dispatchAction({ type: 'knock' });
     });
@@ -462,8 +471,8 @@ export function render(ctx) {
       hint.textContent = 'Skormu 41! Tekan Knock 41 untuk menang, atau ambil kartu dulu.';
     } else if (!view.drawn) {
       hint.textContent = view.canTakeDiscard
-        ? 'Giliranmu: ambil 1 kartu dari tumpukan, atau ambil kartu teratas buangan.'
-        : 'Giliranmu: ambil 1 kartu dari tumpukan.';
+        ? 'Giliranmu: ambil dari tumpukan/buangan, atau tekan Tutup (PD) jika yakin paling tinggi.'
+        : 'Giliranmu: ambil kartu dari tumpukan, atau tekan Tutup (PD) jika yakin paling tinggi.';
     } else {
       hint.textContent = 'Buang 1 kartu ke meja. Skor 41 langsung memenangkan putaran!';
     }
@@ -490,7 +499,7 @@ export function render(ctx) {
         return;
       }
       if (!view.drawn) {
-        ctx.toast(view.myScore === CARD41_TARGET ? 'Tekan Knock 41 atau ambil kartu dulu' : 'Ambil kartu dulu sebelum membuang', 'error');
+        ctx.toast(view.myScore === CARD41_TARGET ? 'Tekan Knock 41 atau ambil kartu dulu' : 'Ambil kartu dulu atau tekan Tutup (PD)', 'error');
         return;
       }
       unlockAudio();
@@ -515,14 +524,20 @@ export function openHistory(ctx) {
         const bonus = entry.fortyOne ? ' <b>(41!)</b>' : '';
         return `<b>${nameOfId(entry.playerId)}</b> membuang ${cardInline(entry.card)} · skor ${entry.score}${bonus}`;
       }
-      if (entry.type === 'knock') return `<b>${nameOfId(entry.playerId)}</b> mengetok meja — 41!`;
+      if (entry.type === 'knock') {
+        return entry.fortyOne === false
+          ? `<b>${nameOfId(entry.playerId)}</b> menutup permainan (PD) · skor ${entry.score}`
+          : `<b>${nameOfId(entry.playerId)}</b> mengetok meja — 41!`;
+      }
       if (entry.type === 'roundEnd') {
         const winners = (entry.winners || []).map(nameOfId).join(', ');
         const reason = entry.reason === 'stockOut'
           ? 'tumpukan habis'
           : entry.reason === 'knock'
             ? 'knock 41'
-            : 'mencapai 41';
+            : entry.reason === 'pd'
+              ? 'tutup (PD)'
+              : 'mencapai 41';
         return `Putaran ${entry.round} selesai (${reason}) · pemenang: <b>${winners || '-'}</b>`;
       }
       return '';
@@ -546,8 +561,9 @@ export function openRules(ctx) {
       <li>Setiap pemain mendapat <strong>4 kartu</strong>. Di giliranmu, <strong>ambil 1 kartu</strong> dari tumpukan lalu <strong>buang 1 kartu</strong> ke meja.</li>
       <li>Sebagai ganti mengambil dari tumpukan, kamu boleh <strong>mengambil kartu paling atas dari tumpukan buangan</strong> (hanya kartu teratas, bukan kartu di bawahnya) lalu membuang 1 kartu seperti biasa.</li>
       <li>Nilai kartu: <strong>As = 11</strong>, <strong>J / Q / K = 10</strong>, kartu angka (2–10) sesuai nilainya.</li>
-      <li>Skor tangan dihitung dari <strong>total nilai satu kembang yang sama</strong> (♠ ♥ ♦ ♣), diambil yang tertinggi. Contoh: K♠ Q♠ J♠ A♠ = 10 + 10 + 10 + 11 = <strong>41</strong>.</li>
-      <li>Jika skor tanganmu tepat <strong>41</strong>, kamu bisa menekan <strong>Knock 41</strong> (atau langsung menang saat membuang kartu hingga tersisa 41) dan putaran langsung selesai.</li>
+      <li>Skor tangan dihitung dari <strong>total nilai kembang utama dikurangi total nilai kartu kembang lain</strong>. Contoh: K♠ Q♠ J♠ A♠ = <strong>41</strong>; K♠ Q♠ H2 H3 = 20 − 5 = <strong>15</strong>.</li>
+      <li>Jika skor tanganmu tepat <strong>41</strong>, tekan <strong>Knock 41</strong> (atau langsung menang saat membuang kartu hingga tersisa 41).</li>
+      <li>Jika sudah <strong>PD</strong> kartumu paling tinggi di giliranmu (sebelum ambil kartu), tekan <strong>Tutup (PD)</strong> untuk mengakhiri putaran dan membuka skor semua pemain.</li>
       <li>Jika tumpukan habis, putaran selesai dan semua tangan dihitung.</li>
       <li>Di akhir putaran, <strong>semua pemain menambah poin</strong> sebesar skor tangan masing-masing. Pemain dengan skor tangan tertinggi memenangkan putaran dan memulai putaran berikutnya.</li>
       <li>Pemain dengan total skor tertinggi yang mencapai <strong>target</strong> menjadi juara. Kartu yang dibuang "dibanting" ke meja dengan percikan tipis sebagai penanda kartu mendarat!</li>
@@ -573,9 +589,11 @@ export function openResults(ctx) {
   } else {
     const reasonText = lr.reason === 'knock'
       ? `<b>${ctx.escapeHtml(nameOf(view, lr.knocker))}</b> mengetok meja dengan 41!`
-      : lr.reason === '41'
-        ? `<b>${ctx.escapeHtml(nameOf(view, lr.knocker))}</b> mencapai 41 dan menang putaran!`
-        : 'Tumpukan habis — skor tertinggi memenangkan putaran.';
+      : lr.reason === 'pd'
+        ? `<b>${ctx.escapeHtml(nameOf(view, lr.knocker))}</b> menutup permainan (PD) — skor tertinggi menang!`
+        : lr.reason === '41'
+          ? `<b>${ctx.escapeHtml(nameOf(view, lr.knocker))}</b> mencapai 41 dan menang putaran!`
+          : 'Tumpukan habis — skor tertinggi memenangkan putaran.';
     subtitle = `Putaran ${lr.round} selesai · ${reasonText}`;
   }
   const rowsHtml = sorted
@@ -587,18 +605,19 @@ export function openResults(ctx) {
       const isKnocker = lr.knocker === p.id;
       const tags = [];
       if (isRoundWinner) tags.push('<span class="badge badge-low">Menang Putaran</span>');
-      if (isKnocker) tags.push('<span class="badge badge-win">41!</span>');
+      if (isKnocker) tags.push(lr.reason === 'pd' ? '<span class="badge badge-win">Tutup (PD)</span>' : '<span class="badge badge-win">41!</span>');
       if (isChampion) tags.push('<span class="badge badge-win">Juara</span>');
+      const deltaText = roundScore >= 0 ? `+${roundScore}` : `${roundScore}`;
       return `<div class="result-row ${p.id === view.myId ? 'me' : ''} ${isChampion ? 'winner' : ''}">
         <div class="result-player">
           <span class="${ctx.avatarClass(players.findIndex((x) => x.id === p.id))}">${ctx.escapeHtml(ctx.initialOf(p.name))}</span>
           <div class="result-name">${ctx.escapeHtml(p.name)}${p.isBot ? ' <span class="tag-bot">Bot</span>' : ''}${p.id === view.myId ? ' <span class="tag-you">Kamu</span>' : ''}<div class="result-tags">${tags.join('')}</div></div>
         </div>
         <div class="result-dead">
-          <span>Kembang <b>${roundScore}</b> / 41</span>
+          <span>Skor <b>${roundScore}</b> / 41</span>
         </div>
         <div class="result-points">
-          <span class="delta good">+${roundScore}</span>
+          <span class="delta ${roundScore >= 0 ? 'good' : 'bad'}">${deltaText}</span>
           <span class="total">Total ${total}</span>
         </div>
       </div>`;
