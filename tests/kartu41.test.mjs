@@ -284,16 +284,19 @@ test('knock 41 maupun Tutup (PD) sebelum ambil kartu mengakhiri putaran', () => 
   assert.deepEqual(pdState.lastRound.winners, ['p1']);
   assert.equal(pdState.lastRound.scores.p1, 28);
 
-  // Jika PD tapi ternyata lawan lebih tinggi, lawan yang menang.
+  // Jika PD tapi ternyata lawan lebih tinggi, lawan yang menang dan yang PD minus sesuai angka kartunya.
   const pdLose = makeState({
     hands: {
-      p1: ['SK', 'H2', 'H3', 'H4'], // 10 - 9 = 1
+      p1: ['SK', 'H2', 'H3', 'H4'], // 10 - 9 = 1 -> gagal PD jadi -1
       p2: ['CA', 'CK', 'CQ', 'CJ'], // 41
       p3: ['D2', 'D3', 'D4', 'D5'], // 14
     },
   });
   assert.equal(kartu41Action(pdLose, 'p1', { type: 'knock' }).ok, true);
   assert.equal(pdLose.lastRound.reason, 'pd');
+  assert.equal(pdLose.lastRound.pdFailed, true);
+  assert.equal(pdLose.lastRound.scores.p1, -1);
+  assert.equal(pdLose.players.find((p) => p.id === 'p1').score, -1);
   assert.deepEqual(pdLose.lastRound.winners, ['p2']);
 
   // Knock tepat 41 tetap pakai reason 'knock'.
