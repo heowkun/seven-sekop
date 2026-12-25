@@ -224,6 +224,13 @@ function diceFaceHtml(value, extraClass = '') {
   return `<span class="mono-die ${extraClass}" aria-label="Dadu ${value}">${dieDotsHtml(value)}</span>`;
 }
 
+function pawnArrowSvg(color) {
+  return `<svg class="mono-pawn-arrow-svg" viewBox="0 0 20 18" width="16" height="14" aria-hidden="true">
+    <path d="M10 17L2 4h16L10 17z" fill="${color}" stroke="#121814" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M10 13.2L5.2 5.8h9.6L10 13.2z" fill="rgba(255,255,255,0.28)"/>
+  </svg>`;
+}
+
 function tileHtml(tile, view, playersById, pawnsByTile) {
   const { row, col } = tileGridPos(tile.id);
   const prop = view.properties[tile.id] || null;
@@ -232,13 +239,20 @@ function tileHtml(tile, view, playersById, pawnsByTile) {
   const isCorner = tile.id % 10 === 0;
   const isDungeon = tile.zone === 'dungeon' || tile.type === 'jail' || tile.type === 'gotojail';
   const pawns = pawnsByTile.get(tile.id) || [];
-  const pawnHtml = `<div class="mono-pawns" data-mono-pawns="${tile.id}">${pawns
-    .map((p) => `<span class="mono-pawn is-${p.color} ${view.turn === p.id ? 'is-turn' : ''}" data-mono-pawn="${p.id}" title="${p.name}"></span>`)
+  const pawnHtml = `<div class="mono-pawns${pawns.length > 1 ? ' is-multi' : ''}" data-mono-pawns="${tile.id}">${pawns
+    .map((p) => {
+      const isTurn = view.turn === p.id;
+      const pcol = COLOR_HEX[p.color] || '#fff';
+      return `<span class="mono-pawn-unit is-${p.color}${isTurn ? ' is-turn' : ''}" data-mono-pawn="${p.id}" style="--pcol:${pcol}" title="${p.name}">
+        <span class="mono-pawn-arrow" aria-hidden="true">${pawnArrowSvg(pcol)}</span>
+        <span class="mono-pawn is-${p.color}${isTurn ? ' is-turn' : ''}"></span>
+      </span>`;
+    })
     .join('')}</div>`;
   const ownerBar = owner
     ? `<span class="mono-owner-dot" style="background:${COLOR_HEX[owner.color] || '#fff'}" title="Milik ${owner.name} (${LEVEL_NAMES[prop.level || 0]})"></span>`
     : '';
-  const priceTag = tile.price ? `<span class="mono-tile-price">${tile.price}</span>` : tile.amount ? `<span class="mono-tile-price neg">-${tile.amount}</span>` : '';
+  const priceTag = tile.price ? `<span class="mono-tile-price">${tile.price}</span>` : tile.amount ? `<span class="mono-tile-price neg">-${tile.amount}</span>` : '<span class="mono-tile-price spacer" aria-hidden="true"></span>';
   const zoneStyle = zone ? `--zone-color:${zone.color};--zone-accent:${zone.accent};` : '';
   const cls = [
     'mono-tile',
@@ -248,11 +262,12 @@ function tileHtml(tile, view, playersById, pawnsByTile) {
     owner ? 'owned' : '',
   ].filter(Boolean).join(' ');
 
+  const art = buildingSpriteHtml(tile, prop, owner);
   return `<div class="${cls}" style="grid-row:${row};grid-column:${col};${zoneStyle}" data-mono-tile="${tile.id}" title="${tile.name}${tile.price ? ` (${tile.price} emas)` : ''}">
     ${zone ? '<span class="mono-zone-strip"></span>' : ''}
     ${ownerBar}
     <span class="mono-tile-name">${tile.short}</span>
-    ${buildingSpriteHtml(tile, prop, owner)}
+    <span class="mono-tile-art">${art}</span>
     ${priceTag}
     ${pawnHtml}
   </div>`;
@@ -316,21 +331,46 @@ function centerHtml(view, me, myTurn, ctx) {
   </div>`;
 }
 
-function opponentHtml(player, idx, isTurn, ctx) {
+function sidebarPlayerHtml(player, idx, view, ctx) {
+  const isMe = player.id === view.myId;
+  const isTurn = view.phase === 'playing' && view.turn === player.id && !player.bankrupt;
   const tags = [];
+  if (isMe) tags.push('<span class="tag-you">Kamu</span>');
   if (player.isBot) tags.push('<span class="tag-bot">Bot</span>');
   if (player.inJail) tags.push('<span class="tag-elim">Kurungan</span>');
   if (player.bankrupt) tags.push('<span class="tag-elim">Bangkrut</span>');
   const av = ctx.avatarOf ? ctx.avatarOf(player) : ctx.initialOf(player.name);
   const dot = COLOR_HEX[player.color] || '#fff';
-  return `<div class="opponent ${isTurn ? 'turn' : ''} ${player.bankrupt ? 'eliminated' : ''} ${player.connected === false ? 'offline' : ''}">
+  const keyTag = player.escapeCards ? ` · 🗝 ${player.escapeCards}` : '';
+  return `<div class="mono-side-card ${isTurn ? 'turn' : ''} ${isMe ? 'me' : ''} ${player.bankrupt ? 'eliminated' : ''} ${player.connected === false ? 'offline' : ''}">
+    <span class="mono-side-color" style="background:${dot}" aria-hidden="true"></span>
     <span class="${ctx.avatarClass(idx)}" style="box-shadow:0 0 0 2px ${dot}">${ctx.escapeHtml(av)}</span>
-    <div class="opp-info">
-      <span class="opp-name">${ctx.escapeHtml(player.name)}${tags.join('')}</span>
-      <span class="opp-stats">💰 ${player.cash} · Kekayaan ${player.netWorth}</span>
+    <div class="mono-side-info">
+      <span class="mono-side-name">${ctx.escapeHtml(player.name)}${tags.join('')}</span>
+      <span class="mono-side-stats">💰 ${player.cash} · Aset ${player.netWorth}${keyTag}</span>
+      <span class="mono-side-tile">${player.bankrupt ? 'Bangkrut' : ctx.escapeHtml(tileAt(player.pos).name)}</span>
     </div>
     <div class="score-badge" title="Emas saat ini">${player.cash}</div>
   </div>`;
+}
+
+function sidebarHtml(view, ctx) {
+  const turnPlayer = view.players.find((p) => p.id === view.turn);
+  const statusText = view.phase === 'gameEnd'
+    ? 'Permainan selesai'
+    : turnPlayer
+      ? (turnPlayer.id === view.myId ? 'Giliran kamu!' : `Giliran ${ctx.escapeHtml(turnPlayer.name)}`)
+      : '';
+  const list = view.players
+    .map((p, idx) => sidebarPlayerHtml(p, idx, view, ctx))
+    .join('');
+  return `<aside class="mono-sidebar" aria-label="Daftar pemain">
+    <div class="mono-side-head">
+      <span class="mono-side-title">PEMAIN</span>
+      <span class="mono-side-turn">${statusText}</span>
+    </div>
+    <div class="mono-side-list">${list}</div>
+  </aside>`;
 }
 
 function startDiceAndStepAnimation(boardEl, view, move) {
@@ -416,10 +456,7 @@ export function render(ctx) {
   $('chip-target').innerHTML = `Modal <b>${view.startCash}</b>`;
   $('chip-ace').innerHTML = `Emas <b>💰 ${me ? me.cash : 0}</b>`;
 
-  $('opponents').innerHTML = view.players
-    .filter((p) => p.id !== view.myId)
-    .map((p) => opponentHtml(p, view.players.findIndex((x) => x.id === p.id), view.turn === p.id, ctx))
-    .join('');
+  $('opponents').innerHTML = '';
 
   const isNewSeq = viewState.lastSeq !== null && view.moveSeq !== viewState.lastSeq;
   const isNewMove = !!(view.lastMove && view.lastMove.seq !== viewState.lastMoveSeq && viewState.lastSeq !== null);
@@ -444,16 +481,19 @@ export function render(ctx) {
 
   const tilesMarkup = MONO_TILES.map((t) => tileHtml(t, view, playersById, pawnsByTile)).join('');
   const tableRows = $('table-rows');
-  tableRows.innerHTML = `<div class="mono-scene">
-    <div class="mono-board-25d">
-      ${tilesMarkup}
+  tableRows.innerHTML = `<div class="mono-layout">
+    <div class="mono-scene">
+      <div class="mono-board-25d">
+        ${tilesMarkup}
+      </div>
       ${centerHtml(view, me, myTurn, ctx)}
     </div>
+    ${sidebarHtml(view, ctx)}
   </div>`;
 
   if (isNewMove) {
-    const boardEl = tableRows.querySelector('.mono-board-25d');
-    startDiceAndStepAnimation(boardEl, view, view.lastMove);
+    const sceneEl = tableRows.querySelector('.mono-scene');
+    startDiceAndStepAnimation(sceneEl, view, view.lastMove);
   }
 
   const bind = (id, fn) => {
