@@ -17,6 +17,22 @@ export const ANIMAL_AVATARS = [
   { id: 'octopus', emoji: '🐙', label: 'Gurita' },
   { id: 'dragon', emoji: '🐉', label: 'Naga' },
   { id: 'unicorn', emoji: '🦄', label: 'Unicorn' },
+  { id: 'hamster', emoji: '🐹', label: 'Hamster' },
+  { id: 'chick', emoji: '🐥', label: 'Anak Ayam' },
+  { id: 'hatching', emoji: '🐣', label: 'Cicit' },
+  { id: 'duck', emoji: '🦆', label: 'Bebek' },
+  { id: 'hedgehog', emoji: '🦔', label: 'Landak' },
+  { id: 'otter', emoji: '🦦', label: 'Berang-berang' },
+  { id: 'sloth', emoji: '🦥', label: 'Kungkang' },
+  { id: 'raccoon', emoji: '🦝', label: 'Rakun' },
+  { id: 'seal', emoji: '🦭', label: 'Anjing Laut' },
+  { id: 'dolphin', emoji: '🐬', label: 'Lumba-lumba' },
+  { id: 'whale', emoji: '🐳', label: 'Paus' },
+  { id: 'alpaca', emoji: '🦙', label: 'Alpaka' },
+  { id: 'beaver', emoji: '🦫', label: 'Berang' },
+  { id: 'butterfly', emoji: '🦋', label: 'Kupu-kupu' },
+  { id: 'snail', emoji: '🐌', label: 'Siput' },
+  { id: 'bee', emoji: '🐝', label: 'Lebah' },
 ];
 
 const AVATAR_MAP = new Map(ANIMAL_AVATARS.map((item) => [item.id, item]));
