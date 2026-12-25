@@ -563,7 +563,7 @@ export function openRules(ctx) {
       <li>Nilai kartu: <strong>As = 11</strong>, <strong>J / Q / K = 10</strong>, kartu angka (2–10) sesuai nilainya.</li>
       <li>Skor tangan dihitung dari <strong>total nilai kembang utama dikurangi total nilai kartu kembang lain</strong>. Contoh: K♠ Q♠ J♠ A♠ = <strong>41</strong>; K♠ Q♠ H2 H3 = 20 − 5 = <strong>15</strong>.</li>
       <li>Jika skor tanganmu tepat <strong>41</strong>, tekan <strong>Knock 41</strong> (atau langsung menang saat membuang kartu hingga tersisa 41).</li>
-      <li>Jika sudah <strong>PD</strong> kartumu paling tinggi di giliranmu (sebelum ambil kartu), tekan <strong>Tutup (PD)</strong> untuk mengakhiri putaran dan membuka skor semua pemain.</li>
+      <li>Jika sudah <strong>PD</strong> kartumu paling tinggi di giliranmu (sebelum ambil kartu), tekan <strong>Tutup (PD)</strong> untuk mengakhiri putaran dan membuka skor semua pemain. Jika ternyata bukan yang paling tinggi, nilaimu menjadi <strong>minus</strong> sesuai angka kartumu!</li>
       <li>Jika tumpukan habis, putaran selesai dan semua tangan dihitung.</li>
       <li>Di akhir putaran, <strong>semua pemain menambah poin</strong> sebesar skor tangan masing-masing. Pemain dengan skor tangan tertinggi memenangkan putaran dan memulai putaran berikutnya.</li>
       <li>Pemain dengan total skor tertinggi yang mencapai <strong>target</strong> menjadi juara. Kartu yang dibuang "dibanting" ke meja dengan percikan tipis sebagai penanda kartu mendarat!</li>
@@ -590,7 +590,9 @@ export function openResults(ctx) {
     const reasonText = lr.reason === 'knock'
       ? `<b>${ctx.escapeHtml(nameOf(view, lr.knocker))}</b> mengetok meja dengan 41!`
       : lr.reason === 'pd'
-        ? `<b>${ctx.escapeHtml(nameOf(view, lr.knocker))}</b> menutup permainan (PD) — skor tertinggi menang!`
+        ? (lr.pdFailed
+          ? `<b>${ctx.escapeHtml(nameOf(view, lr.knocker))}</b> gagal PD (bukan tertinggi) — kena minus!`
+          : `<b>${ctx.escapeHtml(nameOf(view, lr.knocker))}</b> menutup permainan (PD) — skor tertinggi menang!`)
         : lr.reason === '41'
           ? `<b>${ctx.escapeHtml(nameOf(view, lr.knocker))}</b> mencapai 41 dan menang putaran!`
           : 'Tumpukan habis — skor tertinggi memenangkan putaran.';
@@ -605,7 +607,13 @@ export function openResults(ctx) {
       const isKnocker = lr.knocker === p.id;
       const tags = [];
       if (isRoundWinner) tags.push('<span class="badge badge-low">Menang Putaran</span>');
-      if (isKnocker) tags.push(lr.reason === 'pd' ? '<span class="badge badge-win">Tutup (PD)</span>' : '<span class="badge badge-win">41!</span>');
+      if (isKnocker) {
+        tags.push(
+          lr.reason === 'pd'
+            ? (lr.pdFailed ? '<span class="badge badge-danger">Gagal PD!</span>' : '<span class="badge badge-win">Tutup (PD)</span>')
+            : '<span class="badge badge-win">41!</span>'
+        );
+      }
       if (isChampion) tags.push('<span class="badge badge-win">Juara</span>');
       const deltaText = roundScore >= 0 ? `+${roundScore}` : `${roundScore}`;
       return `<div class="result-row ${p.id === view.myId ? 'me' : ''} ${isChampion ? 'winner' : ''}">
