@@ -463,7 +463,7 @@ test('adapter Tebak Kata: settings, state, view, aksi, timer, bot, dan reset', (
   assert.ok(tebakKata.nextTimer(state).ms > 0);
   assert.equal(tebakKata.handleAction(state, 'p1', { type: 'timeout' }).ok, true);
   assert.equal(state.lastRound.reason, 'timeout');
-  assert.equal(state.players.find((p) => p.id === 'p1').score, 0);
+  assert.equal(state.players.find((p) => p.id === 'p1').score, -10);
   assert.ok(state.players.find((p) => p.id === 'p2').score > 0);
 
   let guard = 0;
