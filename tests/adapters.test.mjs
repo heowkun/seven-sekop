@@ -32,8 +32,8 @@ const REQUIRED = [
 
 test('registry game: default Seven Sekop, id unik, kontrak adapter lengkap', () => {
   assert.equal(DEFAULT_GAME_ID, 'seven-sekop');
-  assert.equal(GAME_LIST.length, 8);
-  assert.deepEqual(Object.keys(GAMES).sort(), ['blackjack', 'capsa', 'kartu41', 'ludo', 'seven-sekop', 'tebak-kata', 'truf', 'uno']);
+  assert.equal(GAME_LIST.length, 9);
+  assert.deepEqual(Object.keys(GAMES).sort(), ['blackjack', 'capsa', 'kartu41', 'ludo', 'monopoli', 'seven-sekop', 'tebak-kata', 'truf', 'uno']);
   const ids = new Set();
   for (const game of GAME_LIST) {
     const { meta } = game;
