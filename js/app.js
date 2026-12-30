@@ -1,4 +1,5 @@
 import { GAMES, GAME_LIST, DEFAULT_GAME_ID } from './games/index.js';
+import { canKickPlayer, kickModeForGame, applyKickToGameState, planReturnToLobby } from './room-flow.js';
 import { createHostRelay, createRelayGuestConnection } from './net-relay.js';
 import { isMuted, toggleMuted, unlockAudio } from './sound.js';
 import {
@@ -633,15 +634,115 @@ function removeBot(playerId) {
   broadcastLobby();
 }
 
+function broadcastNotice(message) {
+  if (app.role !== 'host' || !message) return;
+  for (const conn of app.hostConns.values()) {
+    sendTo(conn, { type: 'notice', message });
+  }
+}
+
+// Kembali ke lobby kamar yang sama dari tengah permainan: koneksi PeerJS,
+// relay, kode kamar, roster, dan token dipertahankan; state game dibuang.
+function returnToLobby(noticeMessage = '') {
+  if (app.role !== 'host' || !app.code) return false;
+  const plan = planReturnToLobby({ code: app.code, hostPlayers: app.hostPlayers });
+  if (app.botTimer) {
+    clearTimeout(app.botTimer);
+    app.botTimer = null;
+  }
+  clearGameTimer();
+  clearResultsTimer();
+  app.resultsShownKey = null;
+  app.actionPending = false;
+  if (app.game && typeof app.game.resetViewState === 'function') app.game.resetViewState();
+  if (plan.clearHostState) app.hostState = null;
+  if (plan.clearView) app.view = null;
+  closeModal();
+  if (noticeMessage) broadcastNotice(noticeMessage);
+  app.lastLobby = buildLobby();
+  showScreen('lobby');
+  broadcastLobby();
+  if (noticeMessage) toast(noticeMessage);
+  return true;
+}
+
+function openChangeGameConfirm() {
+  if (app.role !== 'host' || !app.hostState) return;
+  openModal({
+    title: 'Ganti Game?',
+    subtitle: 'Permainan saat ini akan diakhiri dan semua pemain kembali ke lobby kamar yang sama. Kode kamar dan pemain tidak berubah, host tinggal memilih game lain.',
+    narrow: true,
+    footerHtml: `
+      <button type="button" class="btn btn-ghost" data-modal-dismiss="1">Batal</button>
+      <button type="button" class="btn btn-primary" id="btn-confirm-change-game">Ganti Game</button>`,
+    onMount(root) {
+      root.querySelector('#btn-confirm-change-game').addEventListener('click', () => {
+        returnToLobby('Host mengakhiri permainan. Kembali ke lobby kamar yang sama untuk memilih game lain.');
+      });
+    },
+  });
+}
+
+function openPlayersModal() {
+  if (app.role !== 'host' || !app.hostState) return;
+  const rows = app.hostPlayers.map((p, index) => {
+    const tags = [];
+    if (p.isHost) tags.push('<span class="tag-host">Host</span>');
+    if (p.isBot) tags.push('<span class="tag-bot">Bot</span>');
+    if (p.id === app.myId) tags.push('<span class="tag-you">Kamu</span>');
+    const connected = app.hostConnected.get(p.id) !== false;
+    let status = 'Siap bermain';
+    if (!connected) status = 'Terputus';
+    else if (p.isHost) status = 'Host kamar';
+    else if (p.isBot) status = 'Bot otomatis';
+    const kickBtn = canKickPlayer({ role: app.role, hostId: app.hostId, target: p })
+      ? `<button type="button" class="bot-remove player-kick" data-kick-player="${p.id}">Kick</button>`
+      : '';
+    return `<div class="lobby-player ${connected ? '' : 'offline'}">
+      <span class="${avatarClass(index)}">${escapeHtml(avatarOf(p))}</span>
+      <div class="lobby-player-info">
+        <span class="lobby-player-name">${escapeHtml(p.name)}${tags.join('')}</span>
+        <span class="lobby-player-role">${status}</span>
+      </div>
+      ${kickBtn}
+    </div>`;
+  }).join('');
+  openModal({
+    title: 'Pemain',
+    subtitle: `Kamar ${app.code || ''} · ${app.game.meta.title}`,
+    bodyHtml: `<div class="game-player-list">${rows}</div>`,
+    kind: 'players',
+    onMount(root) {
+      root.querySelectorAll('[data-kick-player]').forEach((btn) => {
+        btn.addEventListener('click', () => openKickConfirm(btn.dataset.kickPlayer));
+      });
+    },
+  });
+}
+
 function kickPlayer(playerId) {
-  if (app.role !== 'host' || app.hostState) return;
-  if (!playerId || playerId === app.hostId) return;
+  if (app.role !== 'host') return;
   const target = app.hostPlayers.find((p) => p.id === playerId);
   if (!target) return;
   if (target.isBot) {
-    removeBot(playerId);
+    if (!app.hostState) removeBot(playerId);
     return;
   }
+  if (!canKickPlayer({ role: app.role, hostId: app.hostId, target })) return;
+
+  const inGame = !!app.hostState;
+  const mode = inGame ? kickModeForGame(app.gameId) : 'remove';
+  let kickResult = null;
+  if (inGame) {
+    kickResult = applyKickToGameState(app.gameId, app.hostState, playerId, {
+      minPlayers: app.game.meta.minPlayers,
+    });
+    if (!kickResult || !kickResult.ok) {
+      toast((kickResult && kickResult.error) || 'Gagal mengeluarkan pemain.', 'error');
+      return;
+    }
+  }
+
   const conn = app.hostConns.get(playerId);
   if (conn) {
     conn.__playerId = null;
@@ -655,22 +756,67 @@ function kickPlayer(playerId) {
     }, 250);
   }
   app.hostConns.delete(playerId);
-  app.hostConnected.delete(playerId);
-  app.hostPlayers = app.hostPlayers.filter((p) => p.id !== playerId);
   for (const [token, pid] of Array.from(app.hostTokens.entries())) {
     if (pid === playerId) app.hostTokens.delete(token);
   }
-  broadcastLobby();
-  toast(`${target.name} dikeluarkan dari kamar`);
+
+  if (!inGame) {
+    app.hostConnected.delete(playerId);
+    app.hostPlayers = app.hostPlayers.filter((p) => p.id !== playerId);
+    broadcastLobby();
+    toast(`${target.name} dikeluarkan dari kamar`);
+    return;
+  }
+
+  if (mode === 'bot-takeover') {
+    target.isBot = true;
+    target.token = null;
+    target.name = kickResult.botName || target.name;
+    app.hostConnected.set(playerId, true);
+    const notice = `${removedNameOf(target)} dikeluarkan oleh host dan kursinya diambil alih bot.`;
+    broadcastNotice(notice);
+    toast(notice);
+    broadcastState();
+    scheduleBotTurn();
+    scheduleGameTimer();
+    return;
+  }
+
+  app.hostConnected.delete(playerId);
+  app.hostPlayers = app.hostPlayers.filter((p) => p.id !== playerId);
+  if (kickResult.endedToLobby) {
+    returnToLobby(`${target.name} dikeluarkan oleh host. Pemain tersisa tidak cukup, permainan diakhiri dan kembali ke lobby kamar yang sama.`);
+    return;
+  }
+  const notice = `${target.name} dikeluarkan oleh host.`;
+  broadcastNotice(notice);
+  toast(notice);
+  broadcastState();
+  scheduleBotTurn();
+  scheduleGameTimer();
+}
+
+function removedNameOf(target) {
+  return String(target.name || 'Pemain').replace(/^Bot\s+/i, '');
 }
 
 function openKickConfirm(playerId) {
-  if (app.role !== 'host' || app.hostState) return;
-  const target = app.hostPlayers.find((p) => p.id === playerId && !p.isHost && !p.isBot);
-  if (!target) return;
+  if (app.role !== 'host') return;
+  const target = app.hostPlayers.find((p) => p.id === playerId);
+  if (!canKickPlayer({ role: app.role, hostId: app.hostId, target })) return;
+  let subtitle = `Keluarkan ${target.name} dari kamar ini?`;
+  if (app.hostState) {
+    if (kickModeForGame(app.gameId) === 'bot-takeover') {
+      subtitle = `Keluarkan ${target.name} dari permainan? Kursinya akan diambil alih bot agar permainan tetap lanjut.`;
+    } else if (app.hostPlayers.length - 1 < app.game.meta.minPlayers) {
+      subtitle = `Keluarkan ${target.name} dari permainan? Pemain tersisa tidak cukup, jadi permainan akan diakhiri dan semua kembali ke lobby kamar yang sama.`;
+    } else {
+      subtitle = `Keluarkan ${target.name} dari permainan? Dia langsung keluar tanpa digantikan bot.`;
+    }
+  }
   openModal({
     title: 'Kick Pemain?',
-    subtitle: `Keluarkan ${target.name} dari kamar ini?`,
+    subtitle,
     narrow: true,
     footerHtml: `
       <button type="button" class="btn btn-ghost" data-modal-dismiss="1">Batal</button>
@@ -802,6 +948,9 @@ function renderGame() {
   if (brandEl) brandEl.innerHTML = `<span class="spade">${escapeHtml(app.game.meta.icon)}</span> ${escapeHtml(app.game.meta.title.toUpperCase())}`;
   const key = app.game.resultsKey(view);
   $('btn-results').classList.toggle('hidden', !key);
+  const isHost = app.role === 'host';
+  $('btn-players').classList.toggle('hidden', !isHost);
+  $('btn-change-game').classList.toggle('hidden', !isHost);
   const unoBtn = $('btn-uno');
   if (unoBtn) {
     unoBtn.classList.add('hidden');
@@ -1232,6 +1381,19 @@ function onHostMessage(msg) {
     if (app.token) localStorage.setItem('seven-sekop:token:' + msg.code, app.token);
     if (app.screen !== 'game') showScreen('lobby');
   } else if (msg.type === 'lobby') {
+    const returningFromGame = app.screen === 'game' || !!app.view;
+    if (returningFromGame) {
+      if (app.game && typeof app.game.resetViewState === 'function') app.game.resetViewState();
+      app.view = null;
+      app.actionPending = false;
+      clearResultsTimer();
+      app.resultsShownKey = null;
+      closeModal();
+      if (app.celebrateCanvas) {
+        app.celebrateCanvas.remove();
+        app.celebrateCanvas = null;
+      }
+    }
     app.lastLobby = msg.lobby;
     app.code = msg.lobby.code;
     app.hostId = msg.lobby.hostId;
@@ -1283,6 +1445,8 @@ function onHostMessage(msg) {
     }
     showScreen('home');
     toast(msg.message || 'Kamu telah dikeluarkan dari kamar oleh host.', 'error');
+  } else if (msg.type === 'notice') {
+    toast(msg.message || '');
   } else if (msg.type === 'error') {
     toast(msg.message || 'Terjadi kesalahan', 'error');
   }
@@ -1786,6 +1950,8 @@ function bindEvents() {
   });
   $('btn-lobby-leave').addEventListener('click', openLeaveConfirm);
   $('btn-leave').addEventListener('click', openLeaveConfirm);
+  $('btn-players').addEventListener('click', openPlayersModal);
+  $('btn-change-game').addEventListener('click', openChangeGameConfirm);
   $('btn-history').addEventListener('click', () => {
     if (app.view && app.game && typeof app.game.openHistory === 'function') app.game.openHistory(buildCtx());
   });

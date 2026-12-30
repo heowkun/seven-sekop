@@ -351,6 +351,31 @@ export function resetTebakKataMatch(state, rng = Math.random, now = Date.now()) 
   return { ok: true };
 }
 
+// Kick di tengah permainan: pemain langsung keluar tanpa bot pengganti.
+// Bila semua pemain tersisa sudah salah menebak, putaran langsung ditutup
+// agar tidak menunggu pemain yang sudah keluar sampai deadline.
+export function removeTebakKataPlayer(state, playerId, now = Date.now()) {
+  if (!state || !Array.isArray(state.players)) return { ok: false, error: 'State Tebak Kata tidak valid.' };
+  const index = state.players.findIndex((p) => p.id === playerId);
+  if (index < 0) return { ok: false, error: 'Pemain tidak ditemukan.' };
+  const [removed] = state.players.splice(index, 1);
+  if (state.roundStatus) delete state.roundStatus[playerId];
+  if (state.botPlans) delete state.botPlans[playerId];
+  if (state.solvedBy === playerId) state.solvedBy = null;
+  state.moveSeq += 1;
+  pushLog(state, { type: 'playerRemoved', playerId });
+  let roundEnded = false;
+  if (
+    state.phase === 'playing'
+    && state.players.length
+    && state.players.every((p) => state.roundStatus[p.id] === 'wrong')
+  ) {
+    finishRound(state, 'locked', now);
+    roundEnded = true;
+  }
+  return { ok: true, removed, roundEnded, gameEnded: state.phase === 'gameEnd' };
+}
+
 export function tebakKataViewForPlayer(state, playerId, metaInfo = {}, now = Date.now()) {
   const connected = (metaInfo && metaInfo.connected) || {};
   const extra = (metaInfo && metaInfo.extra) || {};

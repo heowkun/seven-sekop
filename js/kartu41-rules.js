@@ -326,3 +326,26 @@ export function resetKartu41Match(state, rng = Math.random) {
   pushLog(state, { type: 'round', round: 1 });
   return { ok: true };
 }
+
+// Kick di tengah permainan: pemain langsung keluar tanpa bot pengganti.
+// Kartu di tangannya dikembalikan ke dasar tumpukan agar dek tetap utuh,
+// dan giliran diteruskan bila dia sedang giliran (termasuk sudah mengambil kartu).
+export function removeKartu41Player(state, playerId) {
+  if (!state || !Array.isArray(state.players)) return { ok: false, error: 'State Kartu 41 tidak valid.' };
+  const index = state.players.findIndex((p) => p.id === playerId);
+  if (index < 0) return { ok: false, error: 'Pemain tidak ditemukan.' };
+  const wasTurn = state.turn === playerId;
+  const [removed] = state.players.splice(index, 1);
+  const hand = state.hands[playerId] || [];
+  if (hand.length) state.deck.unshift(...hand);
+  delete state.hands[playerId];
+  if (state.lastDraw && state.lastDraw.playerId === playerId) state.lastDraw = null;
+  if (state.lastDiscard && state.lastDiscard.playerId === playerId) state.lastDiscard = null;
+  if (state.phase === 'playing' && wasTurn && state.players.length) {
+    state.drawn = false;
+    state.turn = state.players[index % state.players.length].id;
+  }
+  bumpSeq(state);
+  pushLog(state, { type: 'playerRemoved', playerId });
+  return { ok: true, removed, roundEnded: false, gameEnded: state.phase === 'gameEnd' };
+}

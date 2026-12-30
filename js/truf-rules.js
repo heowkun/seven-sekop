@@ -136,7 +136,10 @@ export function placeTrufBid(state, playerId, card) {
   if (!allReady) {
     return { ok: true, revealed: false };
   }
+  return revealTrufBids(state);
+}
 
+function revealTrufBids(state) {
   let winner = state.players[0];
   for (let i = 1; i < state.players.length; i++) {
     const candidate = state.players[i];
@@ -238,6 +241,11 @@ export function playTrufCard(state, playerId, card) {
     return { ok: true, trickComplete: false, trumpCut: isTrumpCut };
   }
 
+  return completeTrufTrick(state, isTrumpCut);
+}
+
+function completeTrufTrick(state, trumpCut = false) {
+  const leadSuit = state.trick.length ? cardSuit(state.trick[0].card) : null;
   const winnerId = resolveTrickWinner(state.trick, state.trufSuit);
   const winningPlay = state.trick.find((p) => p.playerId === winnerId);
   state.tricksWon[winnerId] = (state.tricksWon[winnerId] || 0) + 1;
@@ -251,7 +259,7 @@ export function playTrufCard(state, playerId, card) {
     type: 'trickWin',
     winnerId,
     trickNumber: state.trickNumber,
-    card: winningPlay ? winningPlay.card : card,
+    card: winningPlay ? winningPlay.card : null,
   });
   state.trick = [];
 
@@ -292,12 +300,52 @@ export function playTrufCard(state, playerId, card) {
       rows,
     };
     pushLog(state, { type: 'roundEnd', round: state.round, winnerId: gameWinnerId });
-    return { ok: true, trickComplete: true, winnerId, roundComplete: true, gameEnd: state.phase === 'gameEnd', trumpCut: isTrumpCut };
+    return { ok: true, trickComplete: true, winnerId, roundComplete: true, gameEnd: state.phase === 'gameEnd', trumpCut };
   }
 
   state.trickNumber += 1;
   state.turn = winnerId;
-  return { ok: true, trickComplete: true, winnerId, roundComplete: false, trumpCut: isTrumpCut };
+  return { ok: true, trickComplete: true, winnerId, roundComplete: false, trumpCut };
+}
+
+export function removeTrufPlayer(state, playerId) {
+  if (!state || !Array.isArray(state.players)) return { ok: false, error: 'State Truf tidak valid.' };
+  const index = state.players.findIndex((p) => p.id === playerId);
+  if (index < 0) return { ok: false, error: 'Pemain tidak ditemukan.' };
+  const wasTurn = state.turn === playerId;
+  const [removed] = state.players.splice(index, 1);
+  delete state.scores[playerId];
+  delete state.hands[playerId];
+  delete state.bidCards[playerId];
+  delete state.bids[playerId];
+  delete state.tricksWon[playerId];
+  if (Array.isArray(state.revealedBids)) {
+    state.revealedBids = state.revealedBids.filter((b) => b.playerId !== playerId);
+  }
+  if (state.lastTrick) {
+    if (state.lastTrick.winnerId === playerId) state.lastTrick = null;
+    else if (Array.isArray(state.lastTrick.plays)) {
+      state.lastTrick = { ...state.lastTrick, plays: state.lastTrick.plays.filter((play) => play.playerId !== playerId) };
+    }
+  }
+  if (state.bidWinnerId === playerId) state.bidWinnerId = null;
+  if (wasTurn && state.phase === 'bidding') state.turn = null;
+  state.moveSeq += 1;
+  pushLog(state, { type: 'playerRemoved', playerId });
+  let roundEnded = false;
+  if (state.phase === 'bidding' && state.players.length
+      && state.players.every((p) => state.bidCards[p.id] !== null)) {
+    revealTrufBids(state);
+  } else if (state.phase === 'playing' && state.players.length) {
+    state.trick = (state.trick || []).filter((play) => play.playerId !== playerId);
+    if (state.trick.length >= state.players.length) {
+      const result = completeTrufTrick(state, false);
+      roundEnded = !!result.roundComplete;
+    } else if (wasTurn) {
+      state.turn = state.players[index % state.players.length].id;
+    }
+  }
+  return { ok: true, removed, roundEnded, gameEnded: state.phase === 'gameEnd' };
 }
 
 export function trufViewForPlayer(state, playerId, metaInfo = {}) {

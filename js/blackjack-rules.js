@@ -391,6 +391,34 @@ export function resetBlackjackMatch(state, rng = Math.random) {
   return { ok: true };
 }
 
+// Kick di tengah permainan: pemain langsung keluar tanpa bot pengganti.
+// Bila dia sedang giliran, giliran pindah ke pemain 'playing' berikutnya;
+// bila tidak ada lagi yang 'playing', putaran langsung diselesaikan bandar.
+export function removeBlackjackPlayer(state, playerId, rng = Math.random) {
+  if (!state || !Array.isArray(state.players)) return { ok: false, error: 'State Blackjack tidak valid.' };
+  const index = state.players.findIndex((p) => p.id === playerId);
+  if (index < 0) return { ok: false, error: 'Pemain tidak ditemukan.' };
+  const [removed] = state.players.splice(index, 1);
+  const wasTurn = state.turn === playerId;
+  delete state.hands[playerId];
+  delete state.bets[playerId];
+  delete state.statuses[playerId];
+  if (state.results) delete state.results[playerId];
+  bumpSeq(state);
+  pushLog(state, { type: 'playerRemoved', playerId });
+  let roundEnded = false;
+  if (state.phase === 'playing') {
+    const next = firstPlaying(state);
+    if (!next) {
+      resolveRound(state, rng);
+      roundEnded = true;
+    } else if (wasTurn) {
+      state.turn = next;
+    }
+  }
+  return { ok: true, removed, roundEnded, gameEnded: state.phase === 'gameEnd' };
+}
+
 export function blackjackView(state, playerId, meta = {}) {
   const connected = meta.connected || null;
   const revealed = state.phase !== 'playing';

@@ -477,6 +477,53 @@ export function resetCapsaMatch(state, rng = Math.random) {
   return { ok: true };
 }
 
+// Kick di tengah permainan: pemain langsung keluar tanpa bot pengganti.
+// Kartu mejanya ikut dibersihkan bila dia pemimpin trik, dan giliran
+// diteruskan agar trik tidak macet menunggu pemain yang sudah keluar.
+export function removeCapsaPlayer(state, playerId) {
+  if (!state || !Array.isArray(state.players)) return { ok: false, error: 'State Capsa tidak valid.' };
+  const index = state.players.findIndex((p) => p.id === playerId);
+  if (index < 0) return { ok: false, error: 'Pemain tidak ditemukan.' };
+  const wasTurn = state.turn === playerId;
+  const wasLeader = !!(state.tablePlay && state.tablePlay.playerId === playerId);
+  const wasStarter = state.starterId === playerId;
+  const [removed] = state.players.splice(index, 1);
+  delete state.hands[playerId];
+  delete state.lastPlayedBy[playerId];
+  state.passed = (state.passed || []).filter((id) => id !== playerId);
+  state.passCount = state.passed.length;
+  bumpSeq(state);
+  pushLog(state, { type: 'playerRemoved', playerId });
+  if (state.phase === 'playing' && state.players.length) {
+    const nextAfterRemoved = state.players[index % state.players.length].id;
+    if (state.mustIncludeOpening && wasStarter) {
+      // Kartu pembuka ikut keluar bersama pemainnya; kewajiban opening gugur.
+      state.mustIncludeOpening = false;
+      state.tablePlay = null;
+      state.passed = [];
+      state.passCount = 0;
+      state.turn = nextAfterRemoved;
+    } else if (wasLeader) {
+      state.tablePlay = null;
+      state.passed = [];
+      state.passCount = 0;
+      if (wasTurn || !state.players.some((p) => p.id === state.turn)) state.turn = nextAfterRemoved;
+    } else {
+      if (wasTurn) state.turn = nextAfterRemoved;
+      if (state.tablePlay && state.passCount >= state.players.length - 1) {
+        const leaderId = state.tablePlay.playerId;
+        state.tablePlay = null;
+        state.passed = [];
+        state.passCount = 0;
+        state.turn = leaderId;
+        pushLog(state, { type: 'trickClear', leaderId });
+      }
+    }
+    if (wasStarter) state.starterId = state.turn;
+  }
+  return { ok: true, removed, roundEnded: false, gameEnded: state.phase === 'gameEnd' };
+}
+
 // Kumpulan kombinasi 1/2/3/5 kartu sah untuk bot & hint
 export function listCapsaCombos(cards, { sizes = [1, 2, 3, 5], requireCard = null, limitPerRank = 3 } = {}) {
   const sorted = sortCapsaCards(cards);

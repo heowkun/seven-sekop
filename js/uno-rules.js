@@ -946,6 +946,51 @@ export function callUno(state, playerId, rng = Math.random) {
   return { ok: false, error: 'Tidak ada pemain yang bisa dipanggil UNO saat ini' };
 }
 
+// Kick di tengah permainan: pemain langsung keluar tanpa bot pengganti.
+// Kartunya dikembalikan ke dasar dek, tumpukan tarikan (drawStack) tetap
+// berlaku untuk pemain berikutnya, dan giliran diteruskan sesuai arah main.
+export function removeUnoPlayer(state, playerId) {
+  if (!state || !Array.isArray(state.players)) return { ok: false, error: 'State Kartu Warna tidak valid.' };
+  const index = state.players.findIndex((p) => p.id === playerId);
+  if (index < 0) return { ok: false, error: 'Pemain tidak ditemukan.' };
+  const wasTurn = state.turn === playerId;
+  const [removed] = state.players.splice(index, 1);
+  const hand = state.hands[playerId] || [];
+  if (hand.length) state.deck.unshift(...hand);
+  delete state.hands[playerId];
+  delete state.scores[playerId];
+  if (state.eliminated) delete state.eliminated[playerId];
+  if (state.unoCalled) delete state.unoCalled[playerId];
+  if (Array.isArray(state.unoPending)) state.unoPending = state.unoPending.filter((id) => id !== playerId);
+  if (state.starterId === playerId) state.starterId = state.players.length ? state.players[0].id : null;
+  if (state.nextStarter === playerId) state.nextStarter = null;
+  pushLog(state, { type: 'playerRemoved', playerId });
+  let roundEnded = false;
+  if (state.phase === 'playing' && state.players.length) {
+    if (wasTurn) {
+      state.drawnCard = null;
+      const direction = state.direction === -1 ? -1 : 1;
+      let nextId = null;
+      for (let step = 0; step < state.players.length; step += 1) {
+        const offset = direction === 1 ? step : -1 - step;
+        const pos = (((index + offset) % state.players.length) + state.players.length) % state.players.length;
+        const candidate = state.players[pos];
+        if (!isEliminated(state, candidate.id)) {
+          nextId = candidate.id;
+          break;
+        }
+      }
+      state.turn = nextId;
+    }
+    const active = activePlayers(state);
+    if (active.length === 1 && state.players.length > 1) {
+      finishRound(state, active[0].id);
+      roundEnded = true;
+    }
+  }
+  return { ok: true, removed, roundEnded, gameEnded: state.phase === 'gameEnd' };
+}
+
 export function unoViewForPlayer(state, playerId, meta = {}) {
   return {
     ruleset: state.ruleset === 'noMercy' ? 'noMercy' : 'classic',

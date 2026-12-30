@@ -494,6 +494,46 @@ export function resetMonopolyMatch(state, rng = Math.random) {
   return { ok: true };
 }
 
+// Kick di tengah permainan: pemain langsung keluar tanpa bot pengganti.
+// Propertinya dilepas kembali ke bank (seperti bangkrut), dan giliran
+// diteruskan ke pemain aktif berikutnya bila dia sedang giliran.
+export function removeMonopolyPlayer(state, playerId) {
+  if (!state || !Array.isArray(state.players)) return { ok: false, error: 'State Monopoli tidak valid.' };
+  const index = state.players.findIndex((p) => p.id === playerId);
+  if (index < 0) return { ok: false, error: 'Pemain tidak ditemukan.' };
+  const wasTurn = state.turn === playerId;
+  const [removed] = state.players.splice(index, 1);
+  for (const tile of MONO_TILES) {
+    const prop = state.properties[tile.id];
+    if (prop && prop.ownerId === playerId) {
+      prop.ownerId = null;
+      prop.level = 0;
+    }
+  }
+  if (state.lastMove && state.lastMove.playerId === playerId) state.lastMove = null;
+  if (state.winnerId === playerId) state.winnerId = null;
+  bumpSeq(state);
+  pushLog(state, { type: 'playerRemoved', playerId });
+  let gameEnded = false;
+  if (state.phase === 'playing') {
+    if (wasTurn) {
+      state.lastCard = null;
+      state.turnPhase = 'roll';
+      let nextId = null;
+      for (let step = 0; step < state.players.length; step += 1) {
+        const candidate = state.players[(index + step) % state.players.length];
+        if (!candidate.bankrupt) {
+          nextId = candidate.id;
+          break;
+        }
+      }
+      state.turn = nextId;
+    }
+    gameEnded = checkWinner(state);
+  }
+  return { ok: true, removed, roundEnded: gameEnded, gameEnded: state.phase === 'gameEnd' };
+}
+
 export function monopolyView(state, playerId, meta = {}) {
   const connected = meta.connected || null;
   const extra = meta.extra || {};
